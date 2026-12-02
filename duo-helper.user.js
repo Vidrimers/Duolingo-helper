@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.11.1
+// @version      2026.12.0
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -358,18 +358,18 @@ const BUILD_KIND = "github";
       "gems.search": "Поиск наград…",
       "gems.none": "Нет свободных наград",
       "gems.noneToast": "Нет свободных gem-наград",
-      "gems.collected": "Собрано: {ok}/{total} (+{gained}) · баланс: {balance}",
+      "gems.collected": "Собрано: {ok}/{total} ({gained}) · баланс: {balance}",
       "gems.toast": "✓ Наград: {n}",
       "gems.error": "Ошибка сбора гемов",
       "gems.farm": "Фарм…",
       "gems.farmPlus": "Фарм… + {n}",
-      "gems.farmStop": "Фарм стоп · +{n} · баланс: {balance}",
+      "gems.farmStop": "Фарм стоп · {n} · баланс: {balance}",
       "gems.farmDone": "✓ Собрано гемов: {n}",
       "gems.farmEnd": "Фарм завершён",
       "gems.farmStopped": "Фарм гемов остановлен",
       "gems.farm8": "Фарм ×8…",
       "gems.farm8Plus": "Фарм ×8… + {n}",
-      "gems.farm8Stop": "Фарм ×8 стоп · +{n} · баланс: {balance}",
+      "gems.farm8Stop": "Фарм ×8 стоп · {n} · баланс: {balance}",
       // streak
       "stk.prep": "Подготовка…",
       "stk.day": "День {i}/{n}… (+{ok})",
@@ -980,18 +980,18 @@ const BUILD_KIND = "github";
       "gems.search": "Searching for rewards…",
       "gems.none": "No free rewards",
       "gems.noneToast": "No free gem rewards",
-      "gems.collected": "Collected: {ok}/{total} (+{gained}) · balance: {balance}",
+      "gems.collected": "Collected: {ok}/{total} ({gained}) · balance: {balance}",
       "gems.toast": "✓ Rewards: {n}",
       "gems.error": "Gem collecting failed",
       "gems.farm": "Farming…",
       "gems.farmPlus": "Farming… + {n}",
-      "gems.farmStop": "Farm stop · +{n} · balance: {balance}",
+      "gems.farmStop": "Farm stop · {n} · balance: {balance}",
       "gems.farmDone": "✓ Gems collected: {n}",
       "gems.farmEnd": "Farm finished",
       "gems.farmStopped": "Gem farming stopped",
       "gems.farm8": "Farming ×8…",
       "gems.farm8Plus": "Farming ×8… + {n}",
-      "gems.farm8Stop": "Farm ×8 stop · +{n} · balance: {balance}",
+      "gems.farm8Stop": "Farm ×8 stop · {n} · balance: {balance}",
       // streak
       "stk.prep": "Preparing…",
       "stk.day": "Day {i}/{n}… (+{ok})",
@@ -6865,6 +6865,8 @@ const BUILD_KIND = "github";
   // ========== Gems (алмазы) ==========
   // ⚠️ Сбор rewardBundles — чит, на свой страх и риск.
   let gemsRunning = false;
+  // «+N» в статусе — реальный прирост баланса; сумма попыток бывает завышена повторами
+  const signedNum = (v) => (v > 0 ? "+" : "") + v;
 
   function setGemsStatus(text) {
     if (els.gemsStatus) els.gemsStatus.textContent = text;
@@ -6960,6 +6962,7 @@ const BUILD_KIND = "github";
     if (btn) btn.disabled = true;
     setGemsStatus(t("gems.search"));
     try {
+      const balanceBefore = await getGemCount();
       const rewards = await fetchGemRewards();
       if (!rewards.length) {
         setGemsStatus(t("gems.none"));
@@ -6967,19 +6970,23 @@ const BUILD_KIND = "github";
         return;
       }
       let ok = 0;
-      let gained = 0;
+      let amounts = 0;
+      const seen = new Set();
       for (const r of rewards) {
+        if (seen.has(r.id)) continue;
+        seen.add(r.id);
         if (await claimGemReward(r.id)) {
           ok++;
-          gained += r.amount || 0;
+          amounts += r.amount || 0;
         }
       }
       const gems = await getGemCount();
+      const gained = gems != null && balanceBefore != null ? gems - balanceBefore : amounts;
       setGemsStatus(
         t("gems.collected", {
           ok,
-          total: rewards.length,
-          gained,
+          total: seen.size,
+          gained: signedNum(gained),
           balance: gems != null ? gems : "—",
         }),
       );
@@ -6999,10 +7006,12 @@ const BUILD_KIND = "github";
     if (els.gemsOnce) els.gemsOnce.disabled = true;
     let total = 0;
     let rounds = 0;
+    const seen = new Set();
     setGemsStatus(t("gems.farm"));
+    const balanceBefore = await getGemCount();
     try {
       while (gemsRunning) {
-        const rewards = await fetchGemRewards();
+        const rewards = (await fetchGemRewards()).filter((r) => !seen.has(r.id));
         if (!rewards.length) {
           rounds++;
           if (rounds >= 4) break;
@@ -7012,6 +7021,7 @@ const BUILD_KIND = "github";
         rounds = 0;
         for (const r of rewards) {
           if (!gemsRunning) break;
+          seen.add(r.id);
           if (await claimGemReward(r.id)) {
             total += r.amount || 0;
             setGemsStatus(t("gems.farmPlus", { n: total }));
@@ -7020,8 +7030,9 @@ const BUILD_KIND = "github";
         }
       }
       const gems = await getGemCount();
-      setGemsStatus(t("gems.farmStop", { n: total, balance: gems != null ? gems : "—" }));
-      showToast(total ? t("gems.farmDone", { n: total }) : t("gems.farmEnd"));
+      const gained = gems != null && balanceBefore != null ? gems - balanceBefore : total;
+      setGemsStatus(t("gems.farmStop", { n: signedNum(gained), balance: gems != null ? gems : "—" }));
+      showToast(gained ? t("gems.farmDone", { n: gained }) : t("gems.farmEnd"));
     } finally {
       gemsRunning = false;
       if (els.gemsFarm) els.gemsFarm.disabled = false;
@@ -7044,10 +7055,12 @@ const BUILD_KIND = "github";
     let total = 0;
     let rounds = 0;
     const THREADS = 8;
+    const seen = new Set();
     setGemsStatus(t("gems.farm8"));
+    const balanceBefore = await getGemCount();
     try {
       while (gemsRunning) {
-        const rewards = await fetchGemRewards();
+        const rewards = (await fetchGemRewards()).filter((r) => !seen.has(r.id));
         if (!rewards.length) {
           rounds++;
           if (rounds >= 4) break;
@@ -7058,6 +7071,7 @@ const BUILD_KIND = "github";
         // разбиваем на пачки по THREADS
         for (let i = 0; i < rewards.length && gemsRunning; i += THREADS) {
           const batch = rewards.slice(i, i + THREADS);
+          batch.forEach((r) => seen.add(r.id));
           const results = await Promise.all(
             batch.map((r) => claimGemReward(r.id).then((ok) => (ok ? r.amount || 0 : 0))),
           );
@@ -7068,8 +7082,9 @@ const BUILD_KIND = "github";
         if (gemsRunning) await new Promise((r) => setTimeout(r, 250));
       }
       const gems = await getGemCount();
-      setGemsStatus(t("gems.farm8Stop", { n: total, balance: gems != null ? gems : "—" }));
-      showToast(total ? t("gems.farmDone", { n: total }) : t("gems.farmEnd"));
+      const gained = gems != null && balanceBefore != null ? gems - balanceBefore : total;
+      setGemsStatus(t("gems.farm8Stop", { n: signedNum(gained), balance: gems != null ? gems : "—" }));
+      showToast(gained ? t("gems.farmDone", { n: gained }) : t("gems.farmEnd"));
     } finally {
       gemsRunning = false;
       if (els.gemsFarm) els.gemsFarm.disabled = false;
@@ -11825,7 +11840,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.11.1";
+    "2026.12.0";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";
