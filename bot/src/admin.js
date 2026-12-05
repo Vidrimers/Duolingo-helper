@@ -750,6 +750,7 @@ async function handleApi(req, res, url) {
     };
     const out = [];
     const norm = (s) => String(s || "").toLowerCase();
+    const nameOf = new Map(installs.map((i) => [String(i.duolingo_user_id), i.username || ""]));
     // 1) похожие ники — общий фрагмент ≥ 4 символов
     for (let i = 0; i < installs.length; i++) {
       for (let j = i + 1; j < installs.length; j++) {
@@ -766,7 +767,9 @@ async function handleApi(req, res, url) {
               kind: "names",
               pairKey: key,
               label: "общее в нике: «" + common + "»",
+              common,
               ids: [String(A.duolingo_user_id), String(B.duolingo_user_id)],
+              labels: [A.username || String(A.duolingo_user_id), B.username || String(B.duolingo_user_id)],
             });
           }
         }
@@ -789,6 +792,7 @@ async function handleApi(req, res, url) {
               pairKey: key,
               label: "установки с интервалом меньше 3 минут",
               ids: [String(A.duolingo_user_id), String(B.duolingo_user_id)],
+              labels: [A.username || String(A.duolingo_user_id), B.username || String(B.duolingo_user_id)],
             });
           }
         }
@@ -822,6 +826,7 @@ async function handleApi(req, res, url) {
               pairKey: key,
               label: league ? "в одной лиге" : inA && inB ? "в подписках друг друга" : "в подписках",
               ids: [A, B],
+              labels: [nameOf.get(A) || A, nameOf.get(B) || B],
             });
           }
         }

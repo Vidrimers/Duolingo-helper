@@ -275,6 +275,33 @@ button.mini {
 }
 .member .sub { flex: 1; }
 
+/* ─── поиск ─── */
+.search-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 220px;
+}
+.search-wrap input[type="search"] {
+  width: 100%;
+  padding: 6px 26px 6px 9px;
+  border: 1px solid #b6c2cd;
+  border-radius: 4px;
+  font: inherit;
+}
+.search-clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: #7a8b9c;
+  padding: 2px 5px;
+  font-size: 12px;
+  line-height: 1;
+}
+.search-clear:hover { color: #1c2733; background: transparent; }
+
 /* ─── подсказки связей ─── */
 .sugg-box {
   border: 1px solid #d6dee6;
@@ -303,6 +330,14 @@ button.mini {
   padding: 1px 5px;
 }
 .sugg-row span:nth-child(2) { flex: 1; }
+.sugg-who { flex: 1; }
+.sugg-why { flex-shrink: 0; max-width: 32%; }
+.hit {
+  color: #b3402f;
+  font-weight: 700;
+  background: rgba(179, 64, 47, 0.08);
+  border-radius: 2px;
+}
 
 /* ─── модалка ─── */
 .overlay {

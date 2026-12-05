@@ -57,9 +57,9 @@ function render() {
 function pager(total, limit, page, onAttr) {
   const pages = Math.max(1, Math.ceil(total / limit));
   return `<div class="pager">
-    <button class="mini" data-${onAttr}="${page - 1}" ${page <= 1 ? "disabled" : ""}>←</button>
+    <button class="mini" data-${onAttr}="${page - 1}" ${page <= 1 ? "disabled" : ""} title="Назад">←</button>
     <span>${page} / ${pages}</span>
-    <button class="mini" data-${onAttr}="${page + 1}" ${page >= pages ? "disabled" : ""}>→</button>
+    <button class="mini" data-${onAttr}="${page + 1}" ${page >= pages ? "disabled" : ""} title="Вперёд">→</button>
   </div>`;
 }
 
@@ -84,8 +84,8 @@ function userRowHtml(r) {
     <td class="c-marks">${marks || '<span class="muted">·</span>'}</td>
     <td class="c-note" title="${esc(r.note)}">${esc(r.note) || '<span class="muted">—</span>'}</td>
     <td class="c-act">
-      <button class="mini" data-act="links" data-id="${esc(r.duolingoUserId)}" title="Связи">🔗</button>
-      <button class="mini" data-act="edit" data-id="${esc(r.duolingoUserId)}">✏️</button>
+      <button class="mini" data-act="links" data-id="${esc(r.duolingoUserId)}" title="Связи — группы">🔗</button>
+      <button class="mini" data-act="edit" data-id="${esc(r.duolingoUserId)}" title="Редактировать">✏️</button>
       ${r.tgUserId
         ? r.banned
           ? `<button class="mini" data-act="unban" data-tg="${esc(r.tgUserId)}" title="Разбанить">✅</button>`
@@ -97,48 +97,82 @@ function userRowHtml(r) {
 
 async function renderUsers() {
   const c = content();
-  c.innerHTML = '<p class="muted">Загрузка…</p>';
-  const qs = new URLSearchParams({ tab: state.tab, page: String(state.page), q: state.q });
-  const d = await api("/admin/api/users?" + qs.toString());
-  if (d.unauthorized) return show("login");
-  if (d.error) {
-    c.innerHTML = '<p class="msg error">Ошибка загрузки: ' + esc(d.error) + "</p>";
-    return;
-  }
-  const rows = d.rows.length ? d.rows.map(userRowHtml).join("") : '<tr><td colspan="8" class="muted center">Пусто</td></tr>';
   c.innerHTML = `
     <div class="toolbar">
-      <input id="q" type="search" placeholder="Поиск: ник, id, tg, заметка" value="${esc(state.q)}">
-      <button id="q-go">Найти</button>
-      <span class="muted">Всего: ${d.total}</span>
+      <div class="search-wrap">
+        <input id="q" type="search" placeholder="Поиск: ник, id, tg, заметка" value="${esc(state.q)}" autocomplete="off">
+        <button id="q-clear" class="search-clear${state.q ? "" : " hidden"}" title="Очистить поиск">✕</button>
+      </div>
+      <span class="muted" id="users-count">…</span>
     </div>
     <table class="grid">
       <thead><tr>
         <th>Пользователь</th><th>Тг</th><th>Версия</th><th>Сборка</th>
         <th>Первый вход</th><th></th><th>Заметка</th><th></th>
       </tr></thead>
-      <tbody>${rows}</tbody>
+      <tbody id="users-body"><tr><td colspan="8" class="muted center">Загрузка…</td></tr></tbody>
     </table>
-    ${pager(d.total, d.limit, d.page, "page")}`;
+    <div id="users-pager"></div>`;
 
-  $("#q-go").addEventListener("click", () => {
-    state.q = $("#q").value.trim();
+  let timer = null;
+  const qEl = $("#q");
+  qEl.addEventListener("input", () => {
+    $("#q-clear").classList.toggle("hidden", !qEl.value);
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      state.q = qEl.value.trim();
+      state.page = 1;
+      fillUsers();
+    }, 300);
+  });
+  qEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      clearTimeout(timer);
+      state.q = qEl.value.trim();
+      state.page = 1;
+      fillUsers();
+    }
+  });
+  $("#q-clear").addEventListener("click", () => {
+    qEl.value = "";
+    $("#q-clear").classList.add("hidden");
+    state.q = "";
     state.page = 1;
-    renderUsers();
+    fillUsers();
+    qEl.focus();
   });
-  $("#q").addEventListener("keydown", (e) => {
-    if (e.key === "Enter") $("#q-go").click();
-  });
-  c.querySelectorAll("[data-page]").forEach((b) =>
-    b.addEventListener("click", () => {
-      const p = Number(b.dataset.page);
-      if (p >= 1) {
-        state.page = p;
-        renderUsers();
-      }
-    }),
-  );
-  c.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => onRowAction(b.dataset)));
+  fillUsers();
+}
+
+async function fillUsers() {
+  const qs = new URLSearchParams({ tab: state.tab, page: String(state.page), q: state.q });
+  const d = await api("/admin/api/users?" + qs.toString());
+  if (d.unauthorized) return show("login");
+  const body = $("#users-body");
+  if (!body) return;
+  if (d.error) {
+    body.innerHTML = '<tr><td colspan="8" class="msg error">Ошибка загрузки</td></tr>';
+    return;
+  }
+  body.innerHTML = d.rows.length
+    ? d.rows.map(userRowHtml).join("")
+    : '<tr><td colspan="8" class="muted center">Пусто</td></tr>';
+  const cnt = $("#users-count");
+  if (cnt) cnt.textContent = "Всего: " + d.total;
+  const pg = $("#users-pager");
+  if (pg) {
+    pg.innerHTML = pager(d.total, d.limit, d.page, "page");
+    pg.querySelectorAll("[data-page]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const p = Number(b.dataset.page);
+        if (p >= 1) {
+          state.page = p;
+          fillUsers();
+        }
+      }),
+    );
+  }
+  body.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => onRowAction(b.dataset)));
 }
 
 function onRowAction(ds) {
@@ -461,10 +495,10 @@ function groupCard(g) {
       <div class="sub">${info}</div>
     </div>
     <div class="group-act">
-      <button class="mini" data-gact="rename" data-g="${g.id}">✏️</button>
-      <button class="mini" data-gact="privacy" data-g="${g.id}" data-p="${g.isPrivate ? 1 : 0}">${g.isPrivate ? "🔒" : "🔓"}</button>
-      <button class="mini" data-gact="add" data-g="${g.id}">＋ участник</button>
-      <button class="mini" data-gact="delete" data-g="${g.id}">🗑</button>
+      <button class="mini" data-gact="rename" data-g="${g.id}" title="Переименовать">✏️</button>
+      <button class="mini" data-gact="privacy" data-g="${g.id}" data-p="${g.isPrivate ? 1 : 0}" title="Приватность: ${g.isPrivate ? "включена" : "выключена"}">${g.isPrivate ? "🔒" : "🔓"}</button>
+      <button class="mini" data-gact="add" data-g="${g.id}" title="Добавить участника">＋ участник</button>
+      <button class="mini" data-gact="delete" data-g="${g.id}" title="Удалить группу">🗑</button>
     </div>
     <div class="members">${members}</div>
   </div>`;
@@ -480,17 +514,34 @@ async function renderLinks() {
   const suggHtml = (sugg.suggestions || []).length
     ? (sugg.suggestions || [])
         .map((s) => {
-          const names = s.ids
-            .map((id) => {
-              const g = (groups.flatMap((x) => x.members).find((m) => m.duolingoUserId === id) || {}).username;
-              return g ? esc(g) : esc(id);
+          const chips = s.ids
+            .map((id, i) => {
+              const label = (s.labels && s.labels[i]) || id;
+              const hasName = label !== id;
+              let disp = esc(label);
+              if (s.common) {
+                const idx = label.toLowerCase().indexOf(s.common.toLowerCase());
+                if (idx >= 0) {
+                  disp =
+                    esc(label.slice(0, idx)) +
+                    '<b class="hit">' +
+                    esc(label.slice(idx, idx + s.common.length)) +
+                    "</b>" +
+                    esc(label.slice(idx + s.common.length));
+                }
+              }
+              const who = hasName
+                ? `<a class="lnk" href="https://www.duolingo.com/profile/${encodeURIComponent(label)}" target="_blank" rel="noopener">${disp}</a>`
+                : disp;
+              return who + ` <small class="sub">${esc(id)}</small>`;
             })
             .join(" ↔ ");
           return `<div class="sugg-row">
             <span class="sugg-k">${s.kind === "names" ? "Имена" : s.kind === "installs" ? "Установки" : "Связи"}</span>
-            <span>${names} — ${esc(s.label)}</span>
-            <button class="mini" data-sugg="link" data-pair="${esc(s.pairKey)}" data-ids="${esc(s.ids.join(","))}">Связать</button>
-            <button class="mini" data-sugg="ignore" data-pair="${esc(s.pairKey)}">✕</button>
+            <span class="sugg-who">${chips}</span>
+            <span class="muted sugg-why">${esc(s.label)}</span>
+            <button class="mini" data-sugg="link" data-pair="${esc(s.pairKey)}" data-ids="${esc(s.ids.join(","))}" title="Создать группу из этой пары">Связать</button>
+            <button class="mini" data-sugg="ignore" data-pair="${esc(s.pairKey)}" title="Больше не предлагать">✕</button>
           </div>`;
         })
         .join("")
