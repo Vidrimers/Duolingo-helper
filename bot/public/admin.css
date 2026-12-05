@@ -139,6 +139,8 @@ button:disabled { opacity: .55; cursor: default; }
 .c-act { white-space: nowrap; }
 .nowrap { white-space: nowrap; }
 .center { text-align: center; }
+.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+.sortable:hover { color: #1b5e9e; }
 .mono { font-family: Consolas, monospace; }
 .sub { color: #7a8b9c; font-size: 11px; }
 .lnk { color: #1b5e9e; text-decoration: none; }

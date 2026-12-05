@@ -3,7 +3,7 @@
 "use strict";
 
 const $ = (sel) => document.querySelector(sel);
-const state = { sec: "users", tab: "all", page: 1, q: "", bugStatus: "received" };
+const state = { sec: "users", tab: "all", page: 1, q: "", bugStatus: "received", sort: {} };
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -63,6 +63,31 @@ function pager(total, limit, page, onAttr) {
   </div>`;
 }
 
+// ─────────────────────── сортировка ───────────────────────
+
+function sortArrow(table, key) {
+  const s = state.sort[table] || {};
+  if (s.col !== key) return "";
+  return s.dir === "asc" ? " ↑" : " ↓";
+}
+
+function th(table, label, key) {
+  return `<th class="sortable" data-table="${table}" data-sort="${key}" title="Сортировать">${label}${sortArrow(table, key)}</th>`;
+}
+
+function onSortClick(el) {
+  const table = el.dataset.table;
+  const col = el.dataset.sort;
+  const cur = state.sort[table] || {};
+  const dir = cur.col === col && cur.dir === "desc" ? "asc" : "desc";
+  state.sort[table] = { col, dir };
+  api("/admin/api/prefs/sort", { method: "POST", body: JSON.stringify({ table, col, dir }) });
+  state.page = 1;
+  if (table === "users") fillUsers();
+  else if (table === "bans") renderBans();
+  else if (table === "bugs") renderBugs();
+}
+
 // ─────────────────────── пользователи ───────────────────────
 
 function userRowHtml(r) {
@@ -108,8 +133,8 @@ async function renderUsers() {
     </div>
     <table class="grid">
       <thead><tr>
-        <th>Пользователь</th><th>Тг</th><th>Версия</th><th>Сборка</th>
-        <th>Первый вход</th><th></th><th>Заметка</th><th></th>
+        ${th("users", "Пользователь", "user")}${th("users", "Тг", "tg")}${th("users", "Версия", "version")}${th("users", "Сборка", "build")}
+        ${th("users", "Первый вход", "firstSeen")}<th></th>${th("users", "Заметка", "note")}<th></th>
       </tr></thead>
       <tbody id="users-body"><tr><td colspan="8" class="muted center">Загрузка…</td></tr></tbody>
     </table>
@@ -147,6 +172,9 @@ async function renderUsers() {
 
 async function fillUsers() {
   const qs = new URLSearchParams({ tab: state.tab, page: String(state.page), q: state.q });
+  const s = state.sort.users || {};
+  qs.set("sort", s.col || "firstSeen");
+  qs.set("dir", s.dir === "asc" ? "asc" : "desc");
   const d = await api("/admin/api/users?" + qs.toString());
   if (d.unauthorized) return show("login");
   const body = $("#users-body");
@@ -280,7 +308,8 @@ async function renderStats() {
 async function renderBans() {
   const c = content();
   c.innerHTML = '<p class="muted">Загрузка…</p>';
-  const d = await api("/admin/api/bans?page=" + state.page);
+  const s = state.sort.bans || {};
+  const d = await api("/admin/api/bans?page=" + state.page + "&sort=" + encodeURIComponent(s.col || "bannedAt") + "&dir=" + (s.dir === "asc" ? "asc" : "desc"));
   if (d.unauthorized) return show("login");
   const rows = d.rows.length
     ? d.rows
@@ -296,7 +325,7 @@ async function renderBans() {
     : '<tr><td colspan="4" class="muted center">Бан-лист пуст</td></tr>';
   c.innerHTML = `
     <table class="grid">
-      <thead><tr><th>Тг</th><th>Duolingo</th><th>Когда</th><th></th></tr></thead>
+      <thead><tr>${th("bans", "Тг", "tg")}${th("bans", "Duolingo", "duo")}${th("bans", "Когда", "bannedAt")}<th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table>
     ${pager(d.total, d.limit, d.page, "page")}`;
@@ -327,7 +356,8 @@ const BUG_LABELS = { received: "📥 Полученные", in_progress: "🔄 �
 async function renderBugs() {
   const c = content();
   c.innerHTML = '<p class="muted">Загрузка…</p>';
-  const d = await api("/admin/api/bugs?status=" + state.bugStatus + "&page=" + state.page);
+  const s = state.sort.bugs || {};
+  const d = await api("/admin/api/bugs?status=" + state.bugStatus + "&page=" + state.page + "&sort=" + encodeURIComponent(s.col || "updatedAt") + "&dir=" + (s.dir === "asc" ? "asc" : "desc"));
   if (d.unauthorized) return show("login");
   const filters = Object.keys(BUG_LABELS)
     .map(
@@ -356,7 +386,11 @@ async function renderBugs() {
         })
         .join("")
     : '<p class="muted center">Нет записей.</p>';
-  c.innerHTML = `<div class="toolbar">${filters}<span class="muted">Всего: ${d.total}</span></div>${rows}${pager(d.total, d.limit, d.page, "page")}`;
+  const sortChip = (label, key) => {
+    const ss = state.sort.bugs || {};
+    return `<button class="chip sortable" data-table="bugs" data-sort="${key}">${label}${sortArrow("bugs", key)}</button>`;
+  };
+  c.innerHTML = `<div class="toolbar">${filters}<span class="muted">Сорт:</span>${sortChip("№", "id")}${sortChip("Автор", "tg")}${sortChip("Дата", "createdAt")}<span class="muted">Всего: ${d.total}</span></div>${rows}${pager(d.total, d.limit, d.page, "page")}`;
   c.querySelectorAll("[data-bug-status]").forEach((b) =>
     b.addEventListener("click", () => {
       state.bugStatus = b.dataset.bugStatus;
@@ -742,6 +776,7 @@ async function boot() {
     return;
   }
   show("app");
+  if (s.sortPrefs) state.sort = s.sortPrefs;
   $("#who").innerHTML = '<button id="logout-all" title="Завершить все веб-сессии">Выйти</button>';
   $("#logout-all").addEventListener("click", async () => {
     if (!confirm("Завершить все веб-сессии?")) return;
@@ -768,6 +803,11 @@ $("#login-form").addEventListener("submit", async (e) => {
 });
 
 document.addEventListener("click", (e) => {
+  const srt = e.target.closest(".sortable");
+  if (srt) {
+    onSortClick(srt);
+    return;
+  }
   const sec = e.target.closest(".sec");
   if (sec) {
     document.querySelectorAll(".sec").forEach((x) => x.classList.remove("active"));

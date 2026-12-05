@@ -54,6 +54,40 @@ function longestCommonSubstring(a, b) {
   return best;
 }
 
+// выбор сортировки админа живёт на сервере — общий для всех браузеров
+function getSortPrefs() {
+  try {
+    const row = db.prepare("SELECT value FROM bot_kv WHERE key = 'admin_sort'").get();
+    return row && row.value ? JSON.parse(row.value) : {};
+  } catch {
+    return {};
+  }
+}
+
+function setSortPref(table, col, dir) {
+  try {
+    const prefs = getSortPrefs();
+    prefs[table] = { col, dir };
+    db.prepare("INSERT OR REPLACE INTO bot_kv (key, value) VALUES ('admin_sort', ?)").run(JSON.stringify(prefs));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// numeric — чтобы версии (2026.12.2 < 2026.12.10) сравнивались строго
+function makeCmp(getKey, dir) {
+  const m = dir === "asc" ? 1 : -1;
+  return (a, b) => {
+    const ka = getKey(a);
+    const kb = getKey(b);
+    if (ka == null && kb == null) return 0;
+    if (ka == null) return 1;
+    if (kb == null) return -1;
+    return m * String(ka).localeCompare(String(kb), "ru", { numeric: true });
+  };
+}
+
 function loadScan(duoId) {
   try {
     const row = db.prepare("SELECT data FROM friend_scan WHERE duolingo_user_id = ?").get(String(duoId));
@@ -253,6 +287,20 @@ async function handleApi(req, res, url) {
   if (!requireAdmin(req, res)) return;
 
   if (req.method === "GET" && url.pathname === "/admin/api/session") {
+    json(res, 200, { ok: true, sortPrefs: getSortPrefs() });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/prefs/sort") {
+    const body = await readBody(req);
+    const table = body && body.table;
+    const col = body && typeof body.col === "string" ? body.col : "";
+    const dir = body && body.dir === "asc" ? "asc" : "desc";
+    if (!["users", "bans", "bugs"].includes(table) || !col) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    setSortPref(table, col, dir);
     json(res, 200, { ok: true });
     return;
   }
@@ -291,17 +339,29 @@ async function handleApi(req, res, url) {
     const total = db
       .prepare("SELECT COUNT(DISTINCT si.duolingo_user_id) AS n" + base + " " + whereSql)
       .get(...args).n;
-    const rows = db
+    const allRows = db
       .prepare(
         "SELECT si.duolingo_user_id, si.username, si.version, si.build, si.first_seen, si.suspicious, si.note," +
           " u.tg_user_id, u.tg_username, u.linked_at, u.jwt_encrypted, b.banned_at, bd.banned_at AS duo_banned_at" +
           base +
           " " +
           whereSql +
-          " GROUP BY si.duolingo_user_id" +
-          " ORDER BY si.first_seen DESC LIMIT ? OFFSET ?",
+          " GROUP BY si.duolingo_user_id",
       )
-      .all(...args, limit, (page - 1) * limit);
+      .all(...args);
+    const userSortKey = {
+      user: (r) => r.username || String(r.duolingo_user_id),
+      tg: (r) => r.tg_username || (r.tg_user_id ? String(r.tg_user_id) : ""),
+      version: (r) => r.version || "",
+      build: (r) => r.build || "",
+      firstSeen: (r) => r.first_seen || "",
+      note: (r) => r.note || "",
+    };
+    const sortCol = url.searchParams.get("sort") || "firstSeen";
+    const sortDir = url.searchParams.get("dir") === "asc" ? "asc" : "desc";
+    const getKey = userSortKey[sortCol] || userSortKey.firstSeen;
+    allRows.sort(makeCmp(getKey, sortDir));
+    const rows = allRows.slice((page - 1) * limit, (page - 1) * limit + limit);
     json(res, 200, {
       rows: rows.map((r) => ({
         duolingoUserId: String(r.duolingo_user_id),
@@ -518,7 +578,14 @@ async function handleApi(req, res, url) {
         bannedAt: r.banned_at || "",
       });
     }
-    all.sort((a, b) => (a.bannedAt < b.bannedAt ? 1 : -1));
+    const banSortKey = {
+      tg: (r) => r.tgUsername || r.tgUserId || "",
+      duo: (r) => r.duolingoUsername || r.duolingoUserId || "",
+      bannedAt: (r) => r.bannedAt || "",
+    };
+    const banCol = url.searchParams.get("sort") || "bannedAt";
+    const banDir = url.searchParams.get("dir") === "asc" ? "asc" : "desc";
+    all.sort(makeCmp(banSortKey[banCol] || banSortKey.bannedAt, banDir));
     const total = all.length;
     const rows = all.slice((page - 1) * limit, (page - 1) * limit + limit);
     json(res, 200, {
@@ -536,9 +603,19 @@ async function handleApi(req, res, url) {
     const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
     const limit = 5;
     const total = db.prepare("SELECT COUNT(*) as n FROM bug_reports WHERE status = ?").get(status).n;
-    const rows = db
-      .prepare("SELECT * FROM bug_reports WHERE status = ? ORDER BY updated_at DESC LIMIT ? OFFSET ?")
-      .all(status, limit, (page - 1) * limit);
+    const bugRows = db
+      .prepare("SELECT * FROM bug_reports WHERE status = ?")
+      .all(status);
+    const bugSortKey = {
+      id: (r) => r.id,
+      tg: (r) => r.tg_username || (r.tg_user_id ? String(r.tg_user_id) : ""),
+      createdAt: (r) => r.created_at || "",
+      updatedAt: (r) => r.updated_at || "",
+    };
+    const bugCol = url.searchParams.get("sort") || "updatedAt";
+    const bugDir = url.searchParams.get("dir") === "asc" ? "asc" : "desc";
+    bugRows.sort(makeCmp(bugSortKey[bugCol] || bugSortKey.updatedAt, bugDir));
+    const rows = bugRows.slice((page - 1) * limit, (page - 1) * limit + limit);
     json(res, 200, {
       rows: rows.map((r) => ({
         id: r.id,
