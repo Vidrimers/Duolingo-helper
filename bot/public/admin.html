@@ -26,6 +26,16 @@
   </section>
 
   <section id="app" class="hidden">
+    <nav id="sections">
+      <button class="sec active" data-sec="users">Пользователи</button>
+      <button class="sec" data-sec="stats">Статистика</button>
+      <button class="sec" data-sec="bans">Бан-лист</button>
+      <button class="sec" data-sec="bugs">Багрепорты</button>
+      <button class="sec" data-sec="logs">Логи</button>
+      <button class="sec" data-sec="balance">Баланс</button>
+      <button class="sec" data-sec="cleanup">Очистка</button>
+    </nav>
+
     <nav id="tabs">
       <button class="tab active" data-tab="all">Все</button>
       <button class="tab" data-tab="tg">Связал тг</button>
@@ -34,6 +44,7 @@
       <button class="tab" data-tab="banned">Забаненные</button>
       <button class="tab" data-tab="links">Связи</button>
     </nav>
+
     <div id="content">
       <p class="muted">Загрузка…</p>
     </div>

@@ -15,9 +15,18 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import db from "./db.js";
 import { config } from "./config.js";
+import { t, userLang } from "./i18n.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "public");
+
+const langOf = (tgId) => {
+  try {
+    return userLang(db.prepare("SELECT lang FROM users WHERE tg_user_id = ?").get(tgId));
+  } catch {
+    return "ru";
+  }
+};
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 дней
 const CODE_TTL_MS = 5 * 60 * 1000; // 5 минут
@@ -28,9 +37,37 @@ const COOKIE_NAME = "dh_admin";
 
 const sha256 = (s) => createHash("sha256").update(String(s)).digest("hex");
 
+// общий фрагмент двух строк — для подсказок «похожие ники»
+function longestCommonSubstring(a, b) {
+  if (!a || !b) return "";
+  let best = "";
+  const dp = new Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = 0;
+    for (let j = 1; j <= b.length; j++) {
+      const cur = dp[j];
+      dp[j] = a[i - 1] === b[j - 1] ? prev + 1 : 0;
+      if (dp[j] > best.length) best = a.slice(i - dp[j], i);
+      prev = cur;
+    }
+  }
+  return best;
+}
+
+function loadScan(duoId) {
+  try {
+    const row = db.prepare("SELECT data FROM friend_scan WHERE duolingo_user_id = ?").get(String(duoId));
+    return row ? JSON.parse(row.data) : null;
+  } catch {
+    return null;
+  }
+}
+
 let botRef = null;
-export function initAdmin(bot) {
+let helpers = {};
+export function initAdmin(bot, h = {}) {
   botRef = bot;
+  helpers = h || {};
 }
 
 // ─────────────────────────── сессии ───────────────────────────
@@ -81,7 +118,7 @@ export function revokeAllSessions() {
 
 // ─────────────────────── одноразовые коды ───────────────────────
 
-export function createLoginCode() {
+export function createLoginCode(purpose = "login") {
   const code = randomBytes(18).toString("base64url");
   const now = Date.now();
   // старые коды вычищаем, чтобы таблица не росла
@@ -89,18 +126,20 @@ export function createLoginCode() {
     db.prepare("DELETE FROM admin_codes WHERE expires_at < ?").run(now);
   } catch {}
   db.prepare(
-    "INSERT INTO admin_codes (code_hash, created_at, expires_at, used) VALUES (?, ?, ?, 0)",
-  ).run(sha256(code), now, now + CODE_TTL_MS);
+    "INSERT INTO admin_codes (code_hash, created_at, expires_at, used, purpose) VALUES (?, ?, ?, 0, ?)",
+  ).run(sha256(code), now, now + CODE_TTL_MS, purpose);
   return code;
 }
 
-function consumeLoginCode(code) {
+function consumeLoginCode(code, purpose = "login") {
   if (!code || typeof code !== "string") return false;
   try {
     const row = db.prepare("SELECT * FROM admin_codes WHERE code_hash = ?").get(sha256(code));
     if (!row) return false;
     if (Number(row.used)) return false;
     if (Number(row.expires_at) < Date.now()) return false;
+    const rowPurpose = row.purpose || "login";
+    if (rowPurpose !== purpose) return false;
     db.prepare("UPDATE admin_codes SET used = 1 WHERE code_hash = ?").run(row.code_hash);
     return true;
   } catch {
@@ -166,6 +205,11 @@ function serveFile(res, file, type) {
   }
   res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache" });
   res.end(readFileSync(p));
+}
+
+function sendTg(chatId, text) {
+  if (!botRef || !chatId) return;
+  botRef.api.sendMessage(chatId, text, { parse_mode: "HTML" }).catch(() => {});
 }
 
 function clientIp(req) {
@@ -249,7 +293,7 @@ async function handleApi(req, res, url) {
     const rows = db
       .prepare(
         "SELECT si.duolingo_user_id, si.username, si.version, si.build, si.first_seen, si.suspicious, si.note," +
-          " u.tg_user_id, u.tg_username, b.banned_at" +
+          " u.tg_user_id, u.tg_username, u.linked_at, u.jwt_encrypted, b.banned_at" +
           base +
           " " +
           whereSql +
@@ -268,6 +312,8 @@ async function handleApi(req, res, url) {
         note: r.note || "",
         tgUserId: r.tg_user_id ? String(r.tg_user_id) : "",
         tgUsername: r.tg_username || "",
+        linkedAt: r.linked_at || "",
+        hasJwt: !!r.jwt_encrypted,
         banned: !!r.banned_at,
       })),
       total,
@@ -282,7 +328,7 @@ async function handleApi(req, res, url) {
     const r = db
       .prepare(
         "SELECT si.duolingo_user_id, si.username, si.version, si.build, si.first_seen, si.suspicious, si.note," +
-          " u.tg_user_id, u.tg_username, b.banned_at" +
+          " u.tg_user_id, u.tg_username, u.linked_at, u.jwt_encrypted, b.banned_at" +
           " FROM script_installs si" +
           " LEFT JOIN users u ON u.duolingo_user_id = si.duolingo_user_id" +
           " LEFT JOIN banned_users b ON b.tg_user_id = u.tg_user_id" +
@@ -303,6 +349,8 @@ async function handleApi(req, res, url) {
       note: r.note || "",
       tgUserId: r.tg_user_id ? String(r.tg_user_id) : "",
       tgUsername: r.tg_username || "",
+      linkedAt: r.linked_at || "",
+      hasJwt: !!r.jwt_encrypted,
       banned: !!r.banned_at,
     });
     return;
@@ -363,6 +411,437 @@ async function handleApi(req, res, url) {
       return;
     }
     db.prepare("DELETE FROM banned_users WHERE tg_user_id = ?").run(tgId);
+    json(res, 200, { ok: true });
+    return;
+  }
+
+  // ── статистика (паритет «📊 Статистика бота») ──
+  if (req.method === "GET" && url.pathname === "/admin/api/stats") {
+    const userCount = db.prepare("SELECT COUNT(*) as n FROM users").get().n;
+    const backupCount = db.prepare("SELECT COUNT(*) as n FROM backups").get().n;
+    const codeCount = db
+      .prepare("SELECT COUNT(*) as n FROM link_codes WHERE used = 0 AND expires_at > ?")
+      .get(Date.now()).n;
+    const installCount = db.prepare("SELECT COUNT(*) as n FROM script_installs").get().n;
+    const banCount = db.prepare("SELECT COUNT(*) as n FROM banned_users").get().n;
+    const susCount = db.prepare("SELECT COUNT(*) as n FROM script_installs WHERE suspicious = 1").get().n;
+    const verRows = db
+      .prepare("SELECT version, build, COUNT(*) as n FROM script_installs GROUP BY version, build")
+      .all();
+    const byVer = new Map();
+    let unknownN = 0;
+    for (const r of verRows) {
+      if (!r.version) {
+        unknownN += Number(r.n);
+        continue;
+      }
+      if (!byVer.has(r.version)) byVer.set(r.version, { n: 0, builds: {} });
+      const e = byVer.get(r.version);
+      e.n += Number(r.n);
+      const b = r.build || "?";
+      e.builds[b] = (e.builds[b] || 0) + Number(r.n);
+    }
+    const versions = [...byVer.entries()].map(([version, e]) => ({
+      version,
+      n: e.n,
+      builds: e.builds,
+    }));
+    json(res, 200, {
+      userCount,
+      installCount,
+      backupCount,
+      codeCount,
+      banCount,
+      susCount,
+      versions,
+      unknownN,
+    });
+    return;
+  }
+
+  // ── бан-лист (паритет «🚫 Бан-лист») ──
+  if (req.method === "GET" && url.pathname === "/admin/api/bans") {
+    const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
+    const limit = 10;
+    const total = db.prepare("SELECT COUNT(*) as n FROM banned_users").get().n;
+    const rows = db
+      .prepare("SELECT * FROM banned_users ORDER BY banned_at DESC LIMIT ? OFFSET ?")
+      .all(limit, (page - 1) * limit);
+    json(res, 200, {
+      rows: rows.map((r) => ({
+        tgUserId: String(r.tg_user_id),
+        tgUsername: r.tg_username || "",
+        duolingoUserId: r.duolingo_user_id || "",
+        duolingoUsername: r.duolingo_username || "",
+        reason: r.reason || "",
+        bannedAt: r.banned_at || "",
+      })),
+      total,
+      page,
+      limit,
+    });
+    return;
+  }
+
+  // ── багрепорты (паритет «🐛 Багрепорты») ──
+  if (req.method === "GET" && url.pathname === "/admin/api/bugs") {
+    const status = url.searchParams.get("status") || "received";
+    const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
+    const limit = 5;
+    const total = db.prepare("SELECT COUNT(*) as n FROM bug_reports WHERE status = ?").get(status).n;
+    const rows = db
+      .prepare("SELECT * FROM bug_reports WHERE status = ? ORDER BY updated_at DESC LIMIT ? OFFSET ?")
+      .all(status, limit, (page - 1) * limit);
+    json(res, 200, {
+      rows: rows.map((r) => ({
+        id: r.id,
+        message: r.message || "",
+        tgUserId: String(r.tg_user_id || ""),
+        tgUsername: r.tg_username || "",
+        status: r.status,
+        adminReply: r.admin_reply || "",
+        createdAt: r.created_at || "",
+        updatedAt: r.updated_at || "",
+      })),
+      total,
+      page,
+      limit,
+    });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/bug/action") {
+    const body = await readBody(req);
+    const bugId = body ? parseInt(body.id, 10) : NaN;
+    const action = body && body.action;
+    const bug = !isNaN(bugId) ? db.prepare("SELECT * FROM bug_reports WHERE id = ?").get(bugId) : null;
+    if (!bug) {
+      json(res, 404, { error: "not_found" });
+      return;
+    }
+    const uid = Number(bug.tg_user_id);
+    if (action === "accept") {
+      if (bug.status !== "received") {
+        json(res, 400, { error: "bad_status" });
+        return;
+      }
+      db.prepare("UPDATE bug_reports SET status = 'in_progress', updated_at = datetime('now') WHERE id = ?").run(bugId);
+      sendTg(uid, t(langOf(uid), "bug.accepted"));
+    } else if (action === "reject") {
+      if (bug.status !== "received") {
+        json(res, 400, { error: "bad_status" });
+        return;
+      }
+      db.prepare("UPDATE bug_reports SET status = 'rejected', updated_at = datetime('now') WHERE id = ?").run(bugId);
+    } else if (action === "complete") {
+      if (bug.status !== "in_progress") {
+        json(res, 400, { error: "bad_status" });
+        return;
+      }
+      db.prepare("UPDATE bug_reports SET status = 'completed', updated_at = datetime('now') WHERE id = ?").run(bugId);
+      sendTg(uid, t(langOf(uid), "bug.doneMsg"));
+    } else {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    json(res, 200, { ok: true });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/bug/reply") {
+    const body = await readBody(req);
+    const bugId = body ? parseInt(body.id, 10) : NaN;
+    const reply = body && typeof body.reply === "string" ? body.reply.trim() : "";
+    const bug = !isNaN(bugId) ? db.prepare("SELECT * FROM bug_reports WHERE id = ?").get(bugId) : null;
+    if (!bug || !reply) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    db.prepare(
+      "UPDATE bug_reports SET admin_reply = ?, status = 'in_progress', updated_at = datetime('now') WHERE id = ?",
+    ).run(reply, bugId);
+    const uid = Number(bug.tg_user_id);
+    sendTg(uid, t(langOf(uid), "bug.reply", { text: reply }));
+    json(res, 200, { ok: true });
+    return;
+  }
+
+  // ── баланс кошельков (паритет «💰 Баланс кошельков») ──
+  if (req.method === "GET" && url.pathname === "/admin/api/balances") {
+    try {
+      const balances = helpers.getAllBalances ? await helpers.getAllBalances() : {};
+      json(res, 200, { balances });
+    } catch {
+      json(res, 500, { error: "balances_failed" });
+    }
+    return;
+  }
+
+  // ── очистка данных: код подтверждения приходит в тг ──
+  if (req.method === "POST" && url.pathname === "/admin/api/cleanup/request") {
+    const code = createLoginCode("wipe");
+    sendTg(
+      config.adminTgId,
+      "🗑 <b>Подтверждение очистки данных</b>\n\nКод: <code>" +
+        code +
+        "</code>\n(одноразовый, действует 5 минут)\n\nВставьте его в веб-админке. Без кода удаление не выполнится.",
+    );
+    json(res, 200, { ok: true });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/cleanup/confirm") {
+    const body = await readBody(req);
+    if (!consumeLoginCode(body && body.code, "wipe")) {
+      json(res, 403, { error: "bad_code" });
+      return;
+    }
+    const mode = body && body.mode === "full" ? "full" : "data";
+    let cleaned = 0;
+    if (mode === "full") {
+      // полная очистка: данные + аккаунты (как массовая отвязка)
+      const users = db.prepare("SELECT tg_user_id, duolingo_user_id FROM users").all();
+      for (const u of users) {
+        try {
+          helpers.wipeUserData(u.tg_user_id, u.duolingo_user_id);
+          cleaned++;
+        } catch {}
+      }
+    } else {
+      // только данные: статистика, накрутки, сканы, бэкапы; аккаунты и баны остаются
+      for (const tbl of [
+        "user_stats",
+        "xp_farm_log",
+        "streak_farm_log",
+        "friend_scan",
+        "friends_snapshot",
+        "league_snapshot",
+        "pending_changes",
+        "action_log",
+        "backups",
+      ]) {
+        try {
+          const r = db.prepare("DELETE FROM " + tbl).run();
+          cleaned += Number(r.changes) || 0;
+        } catch {}
+      }
+    }
+    json(res, 200, { ok: true, mode, cleaned });
+    return;
+  }
+
+  // ── связи: группы-метки (паритет afkBotDiscord) ──
+  if (req.method === "GET" && url.pathname === "/admin/api/link-groups") {
+    const uid = url.searchParams.get("duolingoUserId") || "";
+    const groups = db.prepare("SELECT * FROM link_groups ORDER BY id DESC").all();
+    const members = db
+      .prepare(
+        "SELECT m.group_id, m.duolingo_user_id, m.added_at, si.username" +
+          " FROM link_group_members m" +
+          " LEFT JOIN script_installs si ON si.duolingo_user_id = m.duolingo_user_id",
+      )
+      .all();
+    const byGroup = new Map();
+    for (const m of members) {
+      if (!byGroup.has(m.group_id)) byGroup.set(m.group_id, []);
+      byGroup.get(m.group_id).push({
+        duolingoUserId: String(m.duolingo_user_id),
+        username: m.username || "",
+        addedAt: m.added_at || "",
+      });
+    }
+    const out = groups.map((g) => ({
+      id: Number(g.id),
+      name: g.name,
+      isPrivate: !!Number(g.is_private),
+      createdBy: g.created_by || "",
+      createdAt: g.created_at || "",
+      renamedBy: g.renamed_by || "",
+      renamedAt: g.renamed_at || "",
+      members: byGroup.get(g.id) || [],
+    }));
+    json(res, 200, {
+      groups: uid ? out.filter((g) => g.members.some((m) => m.duolingoUserId === uid)) : out,
+    });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/link-group/create") {
+    const body = await readBody(req);
+    const name = body && typeof body.name === "string" ? body.name.trim() : "";
+    if (!name) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const r = db
+      .prepare("INSERT INTO link_groups (name, is_private, created_by, created_at) VALUES (?, ?, ?, ?)")
+      .run(name, body.isPrivate ? 1 : 0, String(config.adminTgId), new Date().toISOString());
+    json(res, 200, { ok: true, id: Number(r.lastInsertRowid) });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/link-group/update") {
+    const body = await readBody(req);
+    const id = body ? parseInt(body.id, 10) : NaN;
+    if (isNaN(id)) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const g = db.prepare("SELECT * FROM link_groups WHERE id = ?").get(id);
+    if (!g) {
+      json(res, 404, { error: "not_found" });
+      return;
+    }
+    const name = body && typeof body.name === "string" ? body.name.trim() : g.name;
+    const isPrivate =
+      body && typeof body.isPrivate === "boolean" ? (body.isPrivate ? 1 : 0) : Number(g.is_private || 0);
+    const renamed = name !== g.name;
+    db.prepare(
+      "UPDATE link_groups SET name = ?, is_private = ?, renamed_by = ?, renamed_at = ? WHERE id = ?",
+    ).run(name, isPrivate, renamed ? String(config.adminTgId) : g.renamed_by, renamed ? new Date().toISOString() : g.renamed_at, id);
+    json(res, 200, { ok: true });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/link-group/delete") {
+    const body = await readBody(req);
+    const id = body ? parseInt(body.id, 10) : NaN;
+    if (isNaN(id)) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    db.prepare("DELETE FROM link_group_members WHERE group_id = ?").run(id);
+    db.prepare("DELETE FROM link_groups WHERE id = ?").run(id);
+    json(res, 200, { ok: true });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/link-group/member") {
+    const body = await readBody(req);
+    const id = body ? parseInt(body.id, 10) : NaN;
+    const uid = body && body.duolingoUserId != null ? String(body.duolingoUserId) : "";
+    const op = body && body.op;
+    if (isNaN(id) || !uid || (op !== "add" && op !== "remove")) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    if (op === "add") {
+      db.prepare(
+        "INSERT OR IGNORE INTO link_group_members (group_id, duolingo_user_id, added_at) VALUES (?, ?, ?)",
+      ).run(id, uid, new Date().toISOString());
+    } else {
+      db.prepare("DELETE FROM link_group_members WHERE group_id = ? AND duolingo_user_id = ?").run(id, uid);
+    }
+    json(res, 200, { ok: true });
+    return;
+  }
+
+  // ── подсказки связей: похожие ники, кластеры установок, взаимные связи ──
+  if (req.method === "GET" && url.pathname === "/admin/api/link-suggestions") {
+    const installs = db
+      .prepare("SELECT duolingo_user_id, username, first_seen FROM script_installs")
+      .all();
+    const ignored = new Set(
+      db.prepare("SELECT pair_key FROM link_suggest_ignores").all().map((r) => r.pair_key),
+    );
+    const pairKey = (kind, a, b) => {
+      const [x, y] = [String(a), String(b)].sort();
+      return kind + ":" + x + "|" + y;
+    };
+    const out = [];
+    const norm = (s) => String(s || "").toLowerCase();
+    // 1) похожие ники — общий фрагмент ≥ 4 символов
+    for (let i = 0; i < installs.length; i++) {
+      for (let j = i + 1; j < installs.length; j++) {
+        const A = installs[i];
+        const B = installs[j];
+        const na = norm(A.username);
+        const nb = norm(B.username);
+        if (!na || !nb) continue;
+        const common = longestCommonSubstring(na, nb);
+        if (common.length >= 4) {
+          const key = pairKey("names", A.duolingo_user_id, B.duolingo_user_id);
+          if (!ignored.has(key)) {
+            out.push({
+              kind: "names",
+              pairKey: key,
+              label: "общее в нике: «" + common + "»",
+              ids: [String(A.duolingo_user_id), String(B.duolingo_user_id)],
+            });
+          }
+        }
+      }
+    }
+    // 2) кластеры установок — первый sync в пределах 3 минут
+    const ts = (s) => Date.parse(String(s || "").replace(" ", "T") + "Z");
+    for (let i = 0; i < installs.length; i++) {
+      for (let j = i + 1; j < installs.length; j++) {
+        const A = installs[i];
+        const B = installs[j];
+        const ta = ts(A.first_seen);
+        const tb = ts(B.first_seen);
+        if (!isFinite(ta) || !isFinite(tb)) continue;
+        if (Math.abs(ta - tb) <= 3 * 60 * 1000) {
+          const key = pairKey("installs", A.duolingo_user_id, B.duolingo_user_id);
+          if (!ignored.has(key)) {
+            out.push({
+              kind: "installs",
+              pairKey: key,
+              label: "установки с интервалом меньше 3 минут",
+              ids: [String(A.duolingo_user_id), String(B.duolingo_user_id)],
+            });
+          }
+        }
+      }
+    }
+    // 3) взаимные связи — friend_scan и одна когорта лиги
+    const scans = new Map();
+    for (const inst of installs) {
+      const scan = loadScan(inst.duolingo_user_id);
+      const ids = (scan && scan.items ? scan.items : [])
+        .map((x) => String((x && (x.userId != null ? x.userId : x.id)) || ""))
+        .filter(Boolean);
+      scans.set(String(inst.duolingo_user_id), ids);
+    }
+    for (let i = 0; i < installs.length; i++) {
+      for (let j = i + 1; j < installs.length; j++) {
+        const A = String(installs[i].duolingo_user_id);
+        const B = String(installs[j].duolingo_user_id);
+        const inA = (scans.get(A) || []).includes(B);
+        const inB = (scans.get(B) || []).includes(A);
+        let league = false;
+        try {
+          const snap = db.prepare("SELECT data FROM league_snapshot WHERE duolingo_user_id = ?").get(A);
+          if (snap && String(snap.data || "").includes(B)) league = true;
+        } catch {}
+        if (inA || inB || league) {
+          const key = pairKey("mutual", A, B);
+          if (!ignored.has(key)) {
+            out.push({
+              kind: "mutual",
+              pairKey: key,
+              label: league ? "в одной лиге" : inA && inB ? "в подписках друг друга" : "в подписках",
+              ids: [A, B],
+            });
+          }
+        }
+      }
+    }
+    json(res, 200, { suggestions: out });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/link-suggestion/ignore") {
+    const body = await readBody(req);
+    const key = body && typeof body.pairKey === "string" ? body.pairKey : "";
+    if (!key) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    db.prepare("INSERT OR REPLACE INTO link_suggest_ignores (pair_key, created_at) VALUES (?, ?)").run(
+      key,
+      Date.now(),
+    );
     json(res, 200, { ok: true });
     return;
   }

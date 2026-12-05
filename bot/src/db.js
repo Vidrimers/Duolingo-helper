@@ -220,6 +220,9 @@ try {
     used INTEGER DEFAULT 0
   )`);
 } catch {}
+try {
+  db.exec(`ALTER TABLE admin_codes ADD COLUMN purpose TEXT`);
+} catch {}
 // миграция: «Связи» — группы-метки (участник может быть в нескольких группах)
 try {
   db.exec(`CREATE TABLE IF NOT EXISTS link_groups (

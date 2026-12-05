@@ -8,7 +8,7 @@ import { t, userLang, fmtNum, fmtSigned } from "./i18n.js";
 import { initAdmin, handleAdmin, createLoginCode, revokeAllSessions } from "./admin.js";
 
 const bot = new Bot(config.tgBotToken);
-initAdmin(bot);
+initAdmin(bot, { getAllBalances, wipeUserData });
 
 // язык ответа: "en" только если скрипт прислал "en", иначе "ru" (старые пользователи не переключаются)
 function langOf(tgId) {
@@ -174,6 +174,24 @@ async function renderBanList(ctx, page) {
   });
 }
 
+async function renderSusList(ctx) {
+  const total = db.prepare("SELECT COUNT(*) AS n FROM script_installs WHERE suspicious = 1").get().n;
+  const rows = db
+    .prepare("SELECT duolingo_user_id, username, note FROM script_installs WHERE suspicious = 1 ORDER BY first_seen DESC LIMIT 10")
+    .all();
+  let text = `⚠️ <b>Сомнительные</b> (${total})\n\n`;
+  const kb = [];
+  if (!rows.length) text += "Список пуст.";
+  for (const r of rows) {
+    text += `👤 <b>${r.username || "—"}</b> · <code>${r.duolingo_user_id}</code>`;
+    if (r.note) text += `\n📝 ${r.note}`;
+    text += "\n\n";
+    kb.push([{ text: "✅ Убрать " + (r.username || r.duolingo_user_id), callback_data: "admin_unsus_" + r.duolingo_user_id }]);
+  }
+  kb.push([{ text: "← В админку", callback_data: "menu_admin" }]);
+  await safeEdit(ctx, text, { parse_mode: "HTML", reply_markup: { inline_keyboard: kb } });
+}
+
 function adminMenuKeyboard() {
   return {
     inline_keyboard: [
@@ -197,6 +215,7 @@ function adminMenuKeyboard() {
         { text: "🌐 Веб-админка", callback_data: "admin_web" },
         { text: "🔒 Выйти со всех сессий", callback_data: "admin_web_revoke" },
       ],
+      [{ text: "⚠️ Сомнительные", callback_data: "admin_sus_list" }],
       [{ text: "← Назад", callback_data: "menu_main" }],
     ],
   };
@@ -1281,6 +1300,33 @@ bot.on("callback_query", async (ctx) => {
       parse_mode: "HTML",
       reply_markup: { inline_keyboard: [[{ text: t(L, "common.back"), callback_data: "action_league" }]] },
     });
+    return;
+  }
+
+  // === СОМНИТЕЛЬНЫЕ ===
+  if (data === "admin_sus_list") {
+    if (ctx.from.id !== config.adminTgId) { await ctx.answerCallbackQuery("⛔ Нет доступа"); return; }
+    await renderSusList(ctx);
+    return;
+  }
+  if (data.startsWith("admin_unsus_")) {
+    if (ctx.from.id !== config.adminTgId) { await ctx.answerCallbackQuery("⛔ Нет доступа"); return; }
+    const unsId = String(data.replace("admin_unsus_", ""));
+    db.prepare("UPDATE script_installs SET suspicious = 0 WHERE duolingo_user_id = ?").run(unsId);
+    await ctx.answerCallbackQuery("✅ Убран из сомнительных");
+    await renderSusList(ctx);
+    return;
+  }
+  if (data.startsWith("admin_sus_")) {
+    if (ctx.from.id !== config.adminTgId) { await ctx.answerCallbackQuery("⛔ Нет доступа"); return; }
+    const susId = String(data.replace("admin_sus_", ""));
+    if (susId && susId !== "list") {
+      db.prepare("UPDATE script_installs SET suspicious = 1 WHERE duolingo_user_id = ?").run(susId);
+      await ctx.answerCallbackQuery("⚠️ Добавлен в сомнительные");
+      await ctx.editMessageReplyMarkup({
+        inline_keyboard: [[{ text: "⚠️ В списке сомнительных", callback_data: "noop" }]],
+      }).catch(() => {});
+    }
     return;
   }
 
@@ -2662,7 +2708,15 @@ const httpServer = createServer((req, res) => {
               profLine +
               `🆔 <code>${duolingoUserId}</code>\n` +
               `📅 ${new Date().toLocaleString("ru")}`,
-              { parse_mode: "HTML" }
+              {
+                parse_mode: "HTML",
+                reply_markup: {
+                  inline_keyboard: [[
+                    { text: "⚠️ Сомнительные", callback_data: "admin_sus_" + String(duolingoUserId) },
+                    { text: "🌐 Веб-админка", url: config.adminWebUrl },
+                  ]],
+                },
+              }
             ).catch(() => {});
           } else {
             if (duolingoUsername) {

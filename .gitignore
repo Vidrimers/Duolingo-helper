@@ -10,3 +10,5 @@ tasks.txt
 tasks.md
 .env
 *.db
+*.db-shm
+*.db-wal

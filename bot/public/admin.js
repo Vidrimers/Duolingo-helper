@@ -3,7 +3,7 @@
 "use strict";
 
 const $ = (sel) => document.querySelector(sel);
-const state = { tab: "all", page: 1, q: "" };
+const state = { sec: "users", tab: "all", page: 1, q: "", bugStatus: "received" };
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -23,6 +23,10 @@ const esc = (s) =>
   String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const fmtDate = (s) => (s ? String(s).replace("T", " ").slice(0, 16) : "—");
+const fmtBal = (v, cur) =>
+  v == null
+    ? "—"
+    : Number(v).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 6 }) + " " + cur;
 
 function show(view) {
   $("#login").classList.toggle("hidden", view !== "login");
@@ -35,17 +39,41 @@ function setMsg(text, isError) {
   el.className = "msg" + (isError ? " error" : "");
 }
 
-// ─────────────────────── список пользователей ───────────────────────
+function content() {
+  return $("#content");
+}
+
+function render() {
+  $("#tabs").style.display = state.sec === "users" ? "" : "none";
+  if (state.sec === "users") return state.tab === "links" ? renderLinks() : renderUsers();
+  if (state.sec === "stats") return renderStats();
+  if (state.sec === "bans") return renderBans();
+  if (state.sec === "bugs") return renderBugs();
+  if (state.sec === "balance") return renderBalances();
+  if (state.sec === "cleanup") return renderCleanup();
+  content().innerHTML = '<p class="muted">Раздел «Логи» — в разработке (как и в тг-панели).</p>';
+}
+
+function pager(total, limit, page, onAttr) {
+  const pages = Math.max(1, Math.ceil(total / limit));
+  return `<div class="pager">
+    <button class="mini" data-${onAttr}="${page - 1}" ${page <= 1 ? "disabled" : ""}>←</button>
+    <span>${page} / ${pages}</span>
+    <button class="mini" data-${onAttr}="${page + 1}" ${page >= pages ? "disabled" : ""}>→</button>
+  </div>`;
+}
+
+// ─────────────────────── пользователи ───────────────────────
 
 function userRowHtml(r) {
   const name = r.username
     ? `<a class="lnk" href="https://www.duolingo.com/profile/${encodeURIComponent(r.username)}" target="_blank" rel="noopener">${esc(r.username)}</a>`
-    : `<span class="muted">—</span>`;
+    : '<span class="muted">—</span>';
   const marks =
     (r.suspicious ? '<span class="mark sus" title="Сомнительный">⚠</span>' : "") +
     (r.banned ? '<span class="mark ban" title="Забанен">🚫</span>' : "");
   const tg = r.tgUserId
-    ? `<span title="id ${esc(r.tgUserId)}">${esc(r.tgUsername || r.tgUserId)}</span>`
+    ? `<div title="id ${esc(r.tgUserId)}${r.hasJwt ? " · JWT есть" : " · JWT нет"}">${esc(r.tgUsername || r.tgUserId)}</div><div class="sub">${esc(fmtDate(r.linkedAt))}</div>`
     : '<span class="muted">—</span>';
   return `<tr>
     <td class="c-user">${name}<div class="sub">${esc(r.duolingoUserId)}</div></td>
@@ -56,35 +84,28 @@ function userRowHtml(r) {
     <td class="c-marks">${marks || '<span class="muted">·</span>'}</td>
     <td class="c-note" title="${esc(r.note)}">${esc(r.note) || '<span class="muted">—</span>'}</td>
     <td class="c-act">
+      <button class="mini" data-act="links" data-id="${esc(r.duolingoUserId)}" title="Связи">🔗</button>
       <button class="mini" data-act="edit" data-id="${esc(r.duolingoUserId)}">✏️</button>
-      ${
-        r.tgUserId
-          ? r.banned
-            ? `<button class="mini" data-act="unban" data-tg="${esc(r.tgUserId)}" title="Разбанить">✅</button>`
-            : `<button class="mini" data-act="ban" data-tg="${esc(r.tgUserId)}" title="Забанить">🚫</button>`
-          : ""
-      }
+      ${r.tgUserId
+        ? r.banned
+          ? `<button class="mini" data-act="unban" data-tg="${esc(r.tgUserId)}" title="Разбанить">✅</button>`
+          : `<button class="mini" data-act="ban" data-tg="${esc(r.tgUserId)}" title="Забанить">🚫</button>`
+        : ""}
     </td>
   </tr>`;
 }
 
 async function renderUsers() {
-  const c = $("#content");
+  const c = content();
   c.innerHTML = '<p class="muted">Загрузка…</p>';
   const qs = new URLSearchParams({ tab: state.tab, page: String(state.page), q: state.q });
   const d = await api("/admin/api/users?" + qs.toString());
-  if (d.unauthorized) {
-    show("login");
-    return;
-  }
+  if (d.unauthorized) return show("login");
   if (d.error) {
     c.innerHTML = '<p class="msg error">Ошибка загрузки: ' + esc(d.error) + "</p>";
     return;
   }
-  const pages = Math.max(1, Math.ceil(d.total / d.limit));
-  const rows = d.rows.length
-    ? d.rows.map(userRowHtml).join("")
-    : `<tr><td colspan="8" class="muted center">Пусто</td></tr>`;
+  const rows = d.rows.length ? d.rows.map(userRowHtml).join("") : '<tr><td colspan="8" class="muted center">Пусто</td></tr>';
   c.innerHTML = `
     <div class="toolbar">
       <input id="q" type="search" placeholder="Поиск: ник, id, tg, заметка" value="${esc(state.q)}">
@@ -98,11 +119,7 @@ async function renderUsers() {
       </tr></thead>
       <tbody>${rows}</tbody>
     </table>
-    <div class="pager">
-      <button class="mini" data-page="${state.page - 1}" ${state.page <= 1 ? "disabled" : ""}>←</button>
-      <span>${state.page} / ${pages}</span>
-      <button class="mini" data-page="${state.page + 1}" ${state.page >= pages ? "disabled" : ""}>→</button>
-    </div>`;
+    ${pager(d.total, d.limit, d.page, "page")}`;
 
   $("#q-go").addEventListener("click", () => {
     state.q = $("#q").value.trim();
@@ -115,20 +132,20 @@ async function renderUsers() {
   c.querySelectorAll("[data-page]").forEach((b) =>
     b.addEventListener("click", () => {
       const p = Number(b.dataset.page);
-      if (p >= 1 && p <= pages) {
+      if (p >= 1) {
         state.page = p;
         renderUsers();
       }
     }),
   );
-  c.querySelectorAll("[data-act]").forEach((b) =>
-    b.addEventListener("click", () => onRowAction(b.dataset)),
-  );
+  c.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => onRowAction(b.dataset)));
 }
 
 function onRowAction(ds) {
   if (ds.act === "edit") {
     openEdit(ds.id);
+  } else if (ds.act === "links") {
+    openLinksForUser(ds.id);
   } else if (ds.act === "ban") {
     if (!confirm("Забанить пользователя " + ds.tg + "?")) return;
     api("/admin/api/user/ban", { method: "POST", body: JSON.stringify({ tgUserId: ds.tg }) }).then(renderUsers);
@@ -137,39 +154,37 @@ function onRowAction(ds) {
   }
 }
 
-// ───────────────────────── модалка правки ─────────────────────────
+function modal(html) {
+  const ov = document.createElement("div");
+  ov.className = "overlay";
+  ov.innerHTML = `<div class="modal">${html}</div>`;
+  document.body.appendChild(ov);
+  ov.addEventListener("click", (e) => {
+    if (e.target === ov) ov.remove();
+  });
+  return ov;
+}
 
 async function openEdit(id) {
   const r = await api("/admin/api/user?id=" + encodeURIComponent(id));
-  if (r.unauthorized) {
-    show("login");
-    return;
-  }
+  if (r.unauthorized) return show("login");
   if (r.error) {
     alert("Не удалось загрузить пользователя: " + r.error);
     return;
   }
-  const ov = document.createElement("div");
-  ov.className = "overlay";
-  ov.innerHTML = `
-    <div class="modal">
-      <h2>Пользователь</h2>
-      <div class="muted mono">${esc(r.duolingoUserId)}</div>
-      <label>Username (ссылка на профиль)<input id="m-username" value="${esc(r.username)}" placeholder="duolingo username"></label>
-      <label>Заметка админа<textarea id="m-note" rows="3" placeholder="Например: похож на второй аккаунт">${esc(r.note)}</textarea></label>
-      <label class="row"><input id="m-sus" type="checkbox" ${r.suspicious ? "checked" : ""}> Сомнительный</label>
-      <div class="modal-act">
-        <button id="m-cancel">Отмена</button>
-        <button id="m-save" class="primary">Сохранить</button>
-      </div>
-      <div id="m-msg" class="msg"></div>
-    </div>`;
-  document.body.appendChild(ov);
-  const close = () => ov.remove();
-  ov.addEventListener("click", (e) => {
-    if (e.target === ov) close();
-  });
-  $("#m-cancel").addEventListener("click", close);
+  const ov = modal(`
+    <h2>Пользователь</h2>
+    <div class="muted mono">${esc(r.duolingoUserId)}</div>
+    ${r.tgUserId ? `<div class="muted">Тг: ${esc(r.tgUsername || r.tgUserId)} · привязка ${esc(fmtDate(r.linkedAt))} · ${r.hasJwt ? "JWT есть" : "JWT нет"}</div>` : '<div class="muted">Тг не привязан</div>'}
+    <label>Username (ссылка на профиль)<input id="m-username" value="${esc(r.username)}" placeholder="duolingo username"></label>
+    <label>Заметка админа<textarea id="m-note" rows="3" placeholder="Например: похож на второй аккаунт">${esc(r.note)}</textarea></label>
+    <label class="row"><input id="m-sus" type="checkbox" ${r.suspicious ? "checked" : ""}> Сомнительный</label>
+    <div class="modal-act">
+      <button id="m-cancel">Отмена</button>
+      <button id="m-save" class="primary">Сохранить</button>
+    </div>
+    <div id="m-msg" class="msg"></div>`);
+  $("#m-cancel").addEventListener("click", () => ov.remove());
   $("#m-save").addEventListener("click", async () => {
     const payload = {
       duolingoUserId: r.duolingoUserId,
@@ -183,12 +198,477 @@ async function openEdit(id) {
       $("#m-msg").textContent = "Не сохранено: " + (res.error || "нет доступа");
       return;
     }
-    close();
+    ov.remove();
     renderUsers();
   });
 }
 
-// ─────────────────────────── загрузка ───────────────────────────
+// ─────────────────────── статистика ───────────────────────
+
+async function renderStats() {
+  const c = content();
+  c.innerHTML = '<p class="muted">Загрузка…</p>';
+  const d = await api("/admin/api/stats");
+  if (d.unauthorized) return show("login");
+  if (d.error) {
+    c.innerHTML = '<p class="msg error">Ошибка загрузки</p>';
+    return;
+  }
+  const versions = d.versions
+    .slice()
+    .sort((a, b) => (a.version < b.version ? 1 : -1))
+    .map((v) => {
+      const bl = Object.entries(v.builds).map(([b, n]) => `${esc(b)}: ${n}`).join(", ");
+      return `<tr><td>${esc(v.version)}</td><td>${v.n}</td><td class="muted">${bl}</td></tr>`;
+    })
+    .join("");
+  c.innerHTML = `
+    <div class="cards">
+      <div class="card"><div class="card-n">${d.userCount}</div><div class="card-l">Привязок Telegram</div></div>
+      <div class="card"><div class="card-n">${d.installCount}</div><div class="card-l">Установок скрипта</div></div>
+      <div class="card"><div class="card-n">${d.backupCount}</div><div class="card-l">Бэкапов</div></div>
+      <div class="card"><div class="card-n">${d.codeCount}</div><div class="card-l">Активных кодов</div></div>
+      <div class="card"><div class="card-n">${d.banCount}</div><div class="card-l">Забанено</div></div>
+      <div class="card"><div class="card-n">${d.susCount}</div><div class="card-l">Сомнительных</div></div>
+    </div>
+    <h3 class="sec-h">Версии скрипта</h3>
+    <table class="grid">
+      <thead><tr><th>Версия</th><th>Пользователей</th><th>Источники сборки</th></tr></thead>
+      <tbody>${versions || '<tr><td colspan="3" class="muted center">Нет данных</td></tr>'}${
+        d.unknownN ? `<tr><td class="muted">без версии</td><td>${d.unknownN}</td><td></td></tr>` : ""
+      }</tbody>
+    </table>`;
+}
+
+// ─────────────────────── бан-лист ───────────────────────
+
+async function renderBans() {
+  const c = content();
+  c.innerHTML = '<p class="muted">Загрузка…</p>';
+  const d = await api("/admin/api/bans?page=" + state.page);
+  if (d.unauthorized) return show("login");
+  const rows = d.rows.length
+    ? d.rows
+        .map(
+          (r) => `<tr>
+        <td class="c-user">${r.tgUsername ? "@" + esc(r.tgUsername) : esc(r.tgUserId)}<div class="sub">${esc(r.tgUserId)}</div></td>
+        <td>${r.duolingoUsername ? esc(r.duolingoUsername) : '<span class="muted">—</span>'}<div class="sub">${esc(r.duolingoUserId) || ""}</div></td>
+        <td class="nowrap">${esc(fmtDate(r.bannedAt))}</td>
+        <td class="c-act"><button class="mini" data-act="unban" data-tg="${esc(r.tgUserId)}">✅ Разбанить</button></td>
+      </tr>`,
+        )
+        .join("")
+    : '<tr><td colspan="4" class="muted center">Бан-лист пуст</td></tr>';
+  c.innerHTML = `
+    <table class="grid">
+      <thead><tr><th>Тг</th><th>Duolingo</th><th>Когда</th><th></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+    ${pager(d.total, d.limit, d.page, "page")}`;
+  c.querySelectorAll("[data-page]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const p = Number(b.dataset.page);
+      if (p >= 1) {
+        state.page = p;
+        renderBans();
+      }
+    }),
+  );
+  c.querySelectorAll("[data-act=unban]").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (!confirm("Разбанить " + b.dataset.tg + "?")) return;
+      api("/admin/api/user/unban", { method: "POST", body: JSON.stringify({ tgUserId: b.dataset.tg }) }).then(renderBans);
+    }),
+  );
+}
+
+// ─────────────────────── багрепорты ───────────────────────
+
+const BUG_LABELS = { received: "📥 Полученные", in_progress: "🔄 В работе", completed: "✅ Выполненные", rejected: "❌ Отклонённые" };
+
+async function renderBugs() {
+  const c = content();
+  c.innerHTML = '<p class="muted">Загрузка…</p>';
+  const d = await api("/admin/api/bugs?status=" + state.bugStatus + "&page=" + state.page);
+  if (d.unauthorized) return show("login");
+  const filters = Object.keys(BUG_LABELS)
+    .map(
+      (s) =>
+        `<button class="chip ${s === state.bugStatus ? "active" : ""}" data-bug-status="${s}">${BUG_LABELS[s]}</button>`,
+    )
+    .join("");
+  const rows = d.rows.length
+    ? d.rows
+        .map((r) => {
+          const msg = r.message.length > 160 ? r.message.slice(0, 160) + "…" : r.message;
+          let acts = "";
+          if (r.status === "received") {
+            acts = `<button class="mini" data-bug="accept" data-id="${r.id}">✅ Принять</button>
+                    <button class="mini" data-bug="reject" data-id="${r.id}">❌ Отклонить</button>`;
+          } else if (r.status === "in_progress") {
+            acts = `<button class="mini" data-bug="complete" data-id="${r.id}">✅ Выполнено</button>
+                    <button class="mini" data-bug="reply" data-id="${r.id}">💬 Ответить</button>`;
+          }
+          return `<div class="bug">
+            <div class="bug-h"><b>#${r.id}</b> · ${r.tgUsername ? "@" + esc(r.tgUsername) : esc(r.tgUserId)} · ${esc(fmtDate(r.createdAt))}</div>
+            <div>${esc(msg)}</div>
+            ${r.adminReply ? `<div class="muted">💬 ${esc(r.adminReply)}</div>` : ""}
+            <div class="bug-act">${acts}</div>
+          </div>`;
+        })
+        .join("")
+    : '<p class="muted center">Нет записей.</p>';
+  c.innerHTML = `<div class="toolbar">${filters}<span class="muted">Всего: ${d.total}</span></div>${rows}${pager(d.total, d.limit, d.page, "page")}`;
+  c.querySelectorAll("[data-bug-status]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.bugStatus = b.dataset.bugStatus;
+      state.page = 1;
+      renderBugs();
+    }),
+  );
+  c.querySelectorAll("[data-page]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const p = Number(b.dataset.page);
+      if (p >= 1) {
+        state.page = p;
+        renderBugs();
+      }
+    }),
+  );
+  c.querySelectorAll("[data-bug]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const id = b.dataset.id;
+      const act = b.dataset.bug;
+      if (act === "reply") {
+        const ov = modal(`
+          <h2>Ответ на багрепорт #${esc(id)}</h2>
+          <label>Текст ответа пользователю<textarea id="r-text" rows="4"></textarea></label>
+          <div class="modal-act">
+            <button id="r-cancel">Отмена</button>
+            <button id="r-send" class="primary">Отправить</button>
+          </div>`);
+        $("#r-cancel").addEventListener("click", () => ov.remove());
+        $("#r-send").addEventListener("click", async () => {
+          const reply = $("#r-text").value.trim();
+          if (!reply) return;
+          await api("/admin/api/bug/reply", { method: "POST", body: JSON.stringify({ id: Number(id), reply }) });
+          ov.remove();
+          renderBugs();
+        });
+        return;
+      }
+      await api("/admin/api/bug/action", { method: "POST", body: JSON.stringify({ id: Number(id), action: act }) });
+      renderBugs();
+    }),
+  );
+}
+
+// ─────────────────────── баланс ───────────────────────
+
+async function renderBalances() {
+  const c = content();
+  c.innerHTML = '<p class="muted">Получаю балансы…</p>';
+  const d = await api("/admin/api/balances");
+  if (d.unauthorized) return show("login");
+  if (d.error) {
+    c.innerHTML = '<p class="msg error">Ошибка получения балансов. Попробуйте позже.</p>';
+    return;
+  }
+  const b = d.balances || {};
+  const rows = [];
+  if ("kaspa" in b) rows.push(["💎 Kaspa", fmtBal(b.kaspa, "KAS")]);
+  if ("ton" in b) rows.push(["💠 TON", fmtBal(b.ton, "TON")]);
+  if ("usdt" in b) rows.push(["💵 USDT (TRC-20)", fmtBal(b.usdt, "USDT")]);
+  c.innerHTML = rows.length
+    ? `<table class="grid"><tbody>${rows.map(([n, v]) => `<tr><td>${n}</td><td><b>${v}</b></td></tr>`).join("")}</tbody></table>`
+    : '<p class="muted">Кошельки не настроены.</p>';
+}
+
+// ─────────────────────── очистка данных ───────────────────────
+
+function renderCleanup() {
+  content().innerHTML = `
+    <h3 class="sec-h">Очистка данных</h3>
+    <p class="muted">Удаление необратимо. Подтверждение — одноразовый код из Telegram.</p>
+    <div class="cleanup">
+      <label class="row"><input type="radio" name="cl-mode" value="data" checked> Только данные: статистика, накрутки, сканы, бэкапы (аккаунты и баны остаются)</label>
+      <label class="row"><input type="radio" name="cl-mode" value="full"> Полная очистка: данные + все аккаунты (как массовая отвязка)</label>
+      <div class="modal-act" style="justify-content:flex-start">
+        <button id="cl-req">Запросить код подтверждения</button>
+        <input id="cl-code" placeholder="Код из Telegram" spellcheck="false">
+        <button id="cl-run" class="danger">Выполнить очистку</button>
+      </div>
+      <div id="cl-msg" class="msg"></div>
+    </div>`;
+  const msg = (t, err) => {
+    $("#cl-msg").textContent = t || "";
+    $("#cl-msg").className = "msg" + (err ? " error" : "");
+  };
+  $("#cl-req").addEventListener("click", async () => {
+    const r = await api("/admin/api/cleanup/request", { method: "POST" });
+    msg(r.ok ? "Код отправлен в Telegram." : "Не удалось запросить код: " + (r.error || ""), !r.ok);
+  });
+  $("#cl-run").addEventListener("click", async () => {
+    const code = $("#cl-code").value.trim();
+    if (!code) {
+      msg("Введите код из Telegram.", true);
+      return;
+    }
+    const mode = document.querySelector('input[name="cl-mode"]:checked').value;
+    if (!confirm(mode === "full" ? "Полная очистка удалит ВСЕ аккаунты и данные. Продолжить?" : "Очистить данные всех пользователей?")) return;
+    const r = await api("/admin/api/cleanup/confirm", { method: "POST", body: JSON.stringify({ code, mode }) });
+    if (r.ok) {
+      msg("Готово. Обработано записей: " + r.cleaned + " (режим: " + r.mode + ").");
+    } else {
+      msg("Не выполнено: " + (r.error || "ошибка") + ".", true);
+    }
+  });
+}
+
+// ─────────────────────── связи ───────────────────────
+
+async function fetchGroups(uid) {
+  const d = await api("/admin/api/link-groups" + (uid ? "?duolingoUserId=" + encodeURIComponent(uid) : ""));
+  return d.groups || [];
+}
+
+function groupCard(g) {
+  const info = [
+    g.createdBy ? "создал: " + esc(g.createdBy) : "",
+    g.createdAt ? esc(fmtDate(g.createdAt)) : "",
+    g.renamedAt ? "переим.: " + esc(fmtDate(g.renamedAt)) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const members = g.members.length
+    ? g.members
+        .map(
+          (m) => `<div class="member">
+        ${
+          m.username
+            ? `<a class="lnk" href="https://www.duolingo.com/profile/${encodeURIComponent(m.username)}" target="_blank" rel="noopener">${esc(m.username)}</a>`
+            : '<span class="muted">—</span>'
+        }
+        <div class="sub">${esc(m.duolingoUserId)}</div>
+        <button class="mini" data-mem="remove" data-g="${g.id}" data-uid="${esc(m.duolingoUserId)}" title="Убрать из группы">✕</button>
+      </div>`,
+        )
+        .join("")
+    : '<div class="muted">Участников нет</div>';
+  return `<div class="group-card">
+    <div class="group-h">
+      <b>${esc(g.name)}</b> ${g.isPrivate ? "🔒" : ""}
+      <div class="sub">${info}</div>
+    </div>
+    <div class="group-act">
+      <button class="mini" data-gact="rename" data-g="${g.id}">✏️</button>
+      <button class="mini" data-gact="privacy" data-g="${g.id}" data-p="${g.isPrivate ? 1 : 0}">${g.isPrivate ? "🔒" : "🔓"}</button>
+      <button class="mini" data-gact="add" data-g="${g.id}">＋ участник</button>
+      <button class="mini" data-gact="delete" data-g="${g.id}">🗑</button>
+    </div>
+    <div class="members">${members}</div>
+  </div>`;
+}
+
+async function renderLinks() {
+  const c = content();
+  c.innerHTML = '<p class="muted">Загрузка…</p>';
+  const [groups, sugg] = await Promise.all([
+    fetchGroups(""),
+    api("/admin/api/link-suggestions"),
+  ]);
+  const suggHtml = (sugg.suggestions || []).length
+    ? (sugg.suggestions || [])
+        .map((s) => {
+          const names = s.ids
+            .map((id) => {
+              const g = (groups.flatMap((x) => x.members).find((m) => m.duolingoUserId === id) || {}).username;
+              return g ? esc(g) : esc(id);
+            })
+            .join(" ↔ ");
+          return `<div class="sugg-row">
+            <span class="sugg-k">${s.kind === "names" ? "Имена" : s.kind === "installs" ? "Установки" : "Связи"}</span>
+            <span>${names} — ${esc(s.label)}</span>
+            <button class="mini" data-sugg="link" data-pair="${esc(s.pairKey)}" data-ids="${esc(s.ids.join(","))}">Связать</button>
+            <button class="mini" data-sugg="ignore" data-pair="${esc(s.pairKey)}">✕</button>
+          </div>`;
+        })
+        .join("")
+    : '<p class="muted">Подсказок нет.</p>';
+  c.innerHTML = `
+    <div class="toolbar">
+      <button id="g-create" class="primary">＋ Создать группу</button>
+      <span class="muted">Групп: ${groups.length}</span>
+    </div>
+    <div class="sugg-box">
+      <div class="sec-h">Предложения связей</div>
+      ${suggHtml}
+    </div>
+    <div class="groups">${groups.length ? groups.map((g) => groupCard(g)).join("") : '<p class="muted center">Групп пока нет</p>'}</div>`;
+  $("#g-create").addEventListener("click", () => groupEditModal(null));
+  c.querySelectorAll("[data-gact]").forEach((b) => b.addEventListener("click", () => onGroupAction(b.dataset)));
+  c.querySelectorAll("[data-mem]").forEach((b) =>
+    b.addEventListener("click", () => {
+      api("/admin/api/link-group/member", {
+        method: "POST",
+        body: JSON.stringify({ id: Number(b.dataset.g), duolingoUserId: b.dataset.uid, op: "remove" }),
+      }).then(renderLinks);
+    }),
+  );
+  c.querySelectorAll("[data-sugg]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const pair = b.dataset.pair;
+      if (b.dataset.sugg === "ignore") {
+        await api("/admin/api/link-suggestion/ignore", { method: "POST", body: JSON.stringify({ pairKey: pair }) });
+        renderLinks();
+        return;
+      }
+      // «Связать» — создаём группу из пары и прячем подсказку
+      const ids = b.dataset.ids.split(",").filter(Boolean);
+      const label = pair.replace(/^[a-z]+:/, "").split("|").map((x) => x.slice(0, 6)).join(" + ");
+      const res = await api("/admin/api/link-group/create", {
+        method: "POST",
+        body: JSON.stringify({ name: "Связь: " + label, isPrivate: false }),
+      });
+      if (res.id) {
+        for (const id of ids) {
+          await api("/admin/api/link-group/member", {
+            method: "POST",
+            body: JSON.stringify({ id: res.id, duolingoUserId: id, op: "add" }),
+          });
+        }
+      }
+      await api("/admin/api/link-suggestion/ignore", { method: "POST", body: JSON.stringify({ pairKey: pair }) });
+      renderLinks();
+    }),
+  );
+}
+
+function groupEditModal(g) {
+  const ov = modal(`
+    <h2>${g ? "Группа" : "Новая группа"}</h2>
+    <label>Название<input id="g-name" value="${esc(g ? g.name : "")}" placeholder="Например: один человек"></label>
+    <label class="row"><input id="g-private" type="checkbox" ${g && g.isPrivate ? "checked" : ""}> Приватная (только для меня)</label>
+    <div class="modal-act">
+      <button id="g-cancel">Отмена</button>
+      <button id="g-save" class="primary">Сохранить</button>
+    </div>
+    <div id="g-msg" class="msg"></div>`);
+  $("#g-cancel").addEventListener("click", () => ov.remove());
+  $("#g-save").addEventListener("click", async () => {
+    const name = $("#g-name").value.trim();
+    if (!name) {
+      $("#g-msg").className = "msg error";
+      $("#g-msg").textContent = "Укажите название.";
+      return;
+    }
+    const payload = { name, isPrivate: $("#g-private").checked };
+    const res = g
+      ? await api("/admin/api/link-group/update", { method: "POST", body: JSON.stringify({ id: g.id, ...payload }) })
+      : await api("/admin/api/link-group/create", { method: "POST", body: JSON.stringify(payload) });
+    if (res.unauthorized || res.error) {
+      $("#g-msg").className = "msg error";
+      $("#g-msg").textContent = "Не сохранено: " + (res.error || "нет доступа");
+      return;
+    }
+    ov.remove();
+    renderLinks();
+  });
+}
+
+function memberAddModal(groupId) {
+  const ov = modal(`
+    <h2>Добавить участника</h2>
+    <label>ID или username<input id="gm-id" placeholder="например githubVidrimers или 147873060492980"></label>
+    <div class="modal-act">
+      <button id="gm-cancel">Отмена</button>
+      <button id="gm-add" class="primary">Добавить</button>
+    </div>
+    <div id="gm-msg" class="msg"></div>`);
+  $("#gm-cancel").addEventListener("click", () => ov.remove());
+  $("#gm-add").addEventListener("click", async () => {
+    const v = $("#gm-id").value.trim();
+    if (!v) return;
+    let uid = v;
+    if (!/^\d+$/.test(v)) {
+      const d = await api("/admin/api/users?q=" + encodeURIComponent(v));
+      const hit = (d.rows || []).find((r) => r.username.toLowerCase() === v.toLowerCase());
+      if (!hit) {
+        $("#gm-msg").className = "msg error";
+        $("#gm-msg").textContent = "Не нашёл пользователя с таким ником.";
+        return;
+      }
+      uid = hit.duolingoUserId;
+    }
+    const res = await api("/admin/api/link-group/member", {
+      method: "POST",
+      body: JSON.stringify({ id: Number(groupId), duolingoUserId: uid, op: "add" }),
+    });
+    if (res.unauthorized || res.error) {
+      $("#gm-msg").className = "msg error";
+      $("#gm-msg").textContent = "Не добавлено: " + (res.error || "нет доступа");
+      return;
+    }
+    ov.remove();
+    renderLinks();
+  });
+}
+
+function onGroupAction(ds) {
+  const id = Number(ds.g);
+  if (ds.gact === "rename") {
+    fetchGroups("").then((gs) => groupEditModal(gs.find((x) => x.id === id)));
+  } else if (ds.gact === "privacy") {
+    api("/admin/api/link-group/update", {
+      method: "POST",
+      body: JSON.stringify({ id, isPrivate: ds.p !== "1" }),
+    }).then(renderLinks);
+  } else if (ds.gact === "add") {
+    memberAddModal(id);
+  } else if (ds.gact === "delete") {
+    if (!confirm("Удалить группу и все связи в ней?")) return;
+    api("/admin/api/link-group/delete", { method: "POST", body: JSON.stringify({ id }) }).then(renderLinks);
+  }
+}
+
+async function openLinksForUser(duolingoUserId) {
+  const [groups, mine] = await Promise.all([fetchGroups(""), fetchGroups(duolingoUserId)]);
+  const mineIds = new Set(mine.map((g) => g.id));
+  const rows = groups
+    .map(
+      (g) => `<label class="row">
+        <input type="checkbox" data-gid="${g.id}" ${mineIds.has(g.id) ? "checked" : ""}>
+        ${esc(g.name)} ${g.isPrivate ? "🔒" : ""}
+      </label>`,
+    )
+    .join("");
+  const ov = modal(`
+    <h2>Связи пользователя</h2>
+    <div class="muted mono">${esc(duolingoUserId)}</div>
+    ${rows || '<p class="muted">Групп нет — создайте их во вкладке «Связи».</p>'}
+    <div class="modal-act">
+      <button id="u-close">Закрыть</button>
+      <button id="u-save" class="primary">Сохранить</button>
+    </div>`);
+  $("#u-close").addEventListener("click", () => ov.remove());
+  $("#u-save").addEventListener("click", async () => {
+    const boxes = ov.querySelectorAll("input[data-gid]");
+    for (const b of boxes) {
+      const should = b.checked;
+      const was = mineIds.has(Number(b.dataset.gid));
+      if (should !== was) {
+        await api("/admin/api/link-group/member", {
+          method: "POST",
+          body: JSON.stringify({ id: Number(b.dataset.gid), duolingoUserId, op: should ? "add" : "remove" }),
+        });
+      }
+    }
+    ov.remove();
+    render();
+  });
+}
+
+// ─────────────────────── загрузка ───────────────────────
 
 async function boot() {
   const m = location.hash.match(/code=([A-Za-z0-9_\-]+)/);
@@ -213,7 +693,7 @@ async function boot() {
     await api("/admin/api/logout", { method: "POST" });
     location.reload();
   });
-  renderUsers();
+  render();
 }
 
 $("#login-form").addEventListener("submit", async (e) => {
@@ -224,9 +704,7 @@ $("#login-form").addEventListener("submit", async (e) => {
   const r = await api("/admin/api/login", { method: "POST", body: JSON.stringify({ code }) });
   if (r.unauthorized || r.error) {
     setMsg(
-      r.error === "too_many_attempts"
-        ? "Слишком много попыток — подождите 10 минут."
-        : "Код не подошёл или истёк.",
+      r.error === "too_many_attempts" ? "Слишком много попыток — подождите 10 минут." : "Код не подошёл или истёк.",
       true,
     );
     return;
@@ -235,17 +713,23 @@ $("#login-form").addEventListener("submit", async (e) => {
 });
 
 document.addEventListener("click", (e) => {
-  const t = e.target.closest(".tab");
-  if (!t) return;
-  document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
-  t.classList.add("active");
-  state.tab = t.dataset.tab;
-  state.page = 1;
-  if (state.tab === "links") {
-    $("#content").innerHTML = '<p class="muted">Раздел «Связи» подключается следующим шагом.</p>';
+  const sec = e.target.closest(".sec");
+  if (sec) {
+    document.querySelectorAll(".sec").forEach((x) => x.classList.remove("active"));
+    sec.classList.add("active");
+    state.sec = sec.dataset.sec;
+    state.page = 1;
+    render();
     return;
   }
-  renderUsers();
+  const tab = e.target.closest(".tab");
+  if (tab) {
+    document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
+    tab.classList.add("active");
+    state.tab = tab.dataset.tab;
+    state.page = 1;
+    render();
+  }
 });
 
 boot();
