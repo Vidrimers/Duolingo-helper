@@ -250,5 +250,13 @@ try {
     created_at INTEGER
   )`);
 } catch {}
+// миграция: бан по duolingo-профилю (работает и без тг-привязки)
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS banned_duo (
+    duolingo_user_id TEXT PRIMARY KEY,
+    reason TEXT,
+    banned_at TEXT DEFAULT (datetime('now'))
+  )`);
+} catch {}
 
 export default db;

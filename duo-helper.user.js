@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.0
+// @version      2026.12.1
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -8267,6 +8267,32 @@ const BUILD_KIND = "github";
   }
 
   // ========== Статистика аккаунта ==========
+  // бан по профилю: сервер отвечает «403 banned» — скрипт гасится
+  let accessBlocked = false;
+  function markAccessBlocked() {
+    if (accessBlocked) return;
+    accessBlocked = true;
+    try {
+      for (const k of [
+        "dh_protect_hearts", "dh_lesson_short", "dh_lesson_solver",
+        "dh_stories_short", "dh_free_super", "dh_fake_xpboost",
+      ]) {
+        localStorage.removeItem(k);
+      }
+      sessionStorage.removeItem("dh_autopractice");
+    } catch {}
+    try {
+      if (els && els.fab) els.fab.style.display = "none";
+      if (els && els.badge) els.badge.style.display = "none";
+    } catch {}
+    try {
+      const bn = document.createElement("div");
+      bn.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#b3402f;color:#fff;font:600 13px/1.4 sans-serif;text-align:center;padding:8px 12px;";
+      bn.textContent = "🚫 Duolingo Helper: доступ закрыт — аккаунт забанен";
+      document.documentElement.appendChild(bn);
+    } catch {}
+  }
+
   async function collectStats() {
     const myId = getMyId();
     if (!myId) return;
@@ -8359,6 +8385,12 @@ const BUILD_KIND = "github";
           }),
           timeout: 5000,
           onload(r) {
+            if (r.status === 403) {
+              try {
+                const bd = JSON.parse(r.responseText || "null");
+                if (bd && bd.error === "banned") markAccessBlocked();
+              } catch {}
+            }
             // действия бота → в историю (undo там), события подписок → в «Изменения»
             try {
               const d = JSON.parse(r.responseText || "null");
@@ -8455,6 +8487,12 @@ const BUILD_KIND = "github";
           data: JSON.stringify({ duolingoUserId: myId, duolingoUsername: (DATA.me && String(DATA.me.id) === myId && DATA.me.username) || "", jwt: jwt }),
           timeout: 10000,
           onload(r) {
+            if (r.status === 403) {
+              try {
+                const bd = JSON.parse(r.responseText || "null");
+                if (bd && bd.error === "banned") markAccessBlocked();
+              } catch {}
+            }
             try { resolve(JSON.parse(r.responseText || "{}")); } catch { resolve(null); }
           },
           onerror() { resolve(null); },
@@ -11840,7 +11878,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.0";
+    "2026.12.1";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";

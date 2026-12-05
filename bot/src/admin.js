@@ -286,14 +286,15 @@ async function handleApi(req, res, url) {
     const base =
       " FROM script_installs si" +
       " LEFT JOIN users u ON u.duolingo_user_id = si.duolingo_user_id" +
-      " LEFT JOIN banned_users b ON b.tg_user_id = u.tg_user_id";
+      " LEFT JOIN banned_users b ON b.tg_user_id = u.tg_user_id" +
+      " LEFT JOIN banned_duo bd ON bd.duolingo_user_id = si.duolingo_user_id";
     const total = db
       .prepare("SELECT COUNT(DISTINCT si.duolingo_user_id) AS n" + base + " " + whereSql)
       .get(...args).n;
     const rows = db
       .prepare(
         "SELECT si.duolingo_user_id, si.username, si.version, si.build, si.first_seen, si.suspicious, si.note," +
-          " u.tg_user_id, u.tg_username, u.linked_at, u.jwt_encrypted, b.banned_at" +
+          " u.tg_user_id, u.tg_username, u.linked_at, u.jwt_encrypted, b.banned_at, bd.banned_at AS duo_banned_at" +
           base +
           " " +
           whereSql +
@@ -314,7 +315,7 @@ async function handleApi(req, res, url) {
         tgUsername: r.tg_username || "",
         linkedAt: r.linked_at || "",
         hasJwt: !!r.jwt_encrypted,
-        banned: !!r.banned_at,
+        banned: !!r.banned_at || !!r.duo_banned_at,
       })),
       total,
       page,
@@ -328,10 +329,11 @@ async function handleApi(req, res, url) {
     const r = db
       .prepare(
         "SELECT si.duolingo_user_id, si.username, si.version, si.build, si.first_seen, si.suspicious, si.note," +
-          " u.tg_user_id, u.tg_username, u.linked_at, u.jwt_encrypted, b.banned_at" +
+          " u.tg_user_id, u.tg_username, u.linked_at, u.jwt_encrypted, b.banned_at, bd.banned_at AS duo_banned_at" +
           " FROM script_installs si" +
           " LEFT JOIN users u ON u.duolingo_user_id = si.duolingo_user_id" +
           " LEFT JOIN banned_users b ON b.tg_user_id = u.tg_user_id" +
+          " LEFT JOIN banned_duo bd ON bd.duolingo_user_id = si.duolingo_user_id" +
           " WHERE si.duolingo_user_id = ? LIMIT 1",
       )
       .get(String(id));
@@ -351,7 +353,7 @@ async function handleApi(req, res, url) {
       tgUsername: r.tg_username || "",
       linkedAt: r.linked_at || "",
       hasJwt: !!r.jwt_encrypted,
-      banned: !!r.banned_at,
+      banned: !!r.banned_at || !!r.duo_banned_at,
     });
     return;
   }
@@ -376,7 +378,8 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && url.pathname === "/admin/api/user/ban") {
     const body = await readBody(req);
     const tgId = body ? parseInt(body.tgUserId, 10) : NaN;
-    if (!tgId || isNaN(tgId)) {
+    const duoId = body && body.duolingoUserId != null ? String(body.duolingoUserId) : "";
+    if ((!tgId || isNaN(tgId)) && !duoId) {
       json(res, 400, { error: "bad_request" });
       return;
     }
@@ -384,20 +387,30 @@ async function handleApi(req, res, url) {
       json(res, 400, { error: "cannot_ban_admin" });
       return;
     }
-    const targetUser = db.prepare("SELECT * FROM users WHERE tg_user_id = ?").get(tgId);
-    if (targetUser) {
-      db.prepare(
-        `INSERT OR IGNORE INTO banned_users (tg_user_id, tg_username, duolingo_user_id, duolingo_username, reason)
-         VALUES (?, ?, ?, ?, ?)`,
-      ).run(
-        tgId,
-        targetUser.tg_username || "",
-        targetUser.duolingo_user_id || "",
-        targetUser.duolingo_username || "",
-        "",
-      );
-    } else {
-      db.prepare("INSERT OR IGNORE INTO banned_users (tg_user_id) VALUES (?)").run(tgId);
+    // бан по профилю — работает и без тг-привязки
+    if (duoId) {
+      db.prepare("INSERT OR REPLACE INTO banned_duo (duolingo_user_id, reason, banned_at) VALUES (?, '', datetime('now'))").run(duoId);
+    }
+    // бан по тг — если известен
+    const targetUser = tgId && !isNaN(tgId)
+      ? db.prepare("SELECT * FROM users WHERE tg_user_id = ?").get(tgId)
+      : db.prepare("SELECT * FROM users WHERE duolingo_user_id = ?").get(duoId);
+    const tgTarget = tgId && !isNaN(tgId) ? tgId : (targetUser ? Number(targetUser.tg_user_id) : 0);
+    if (tgTarget && tgTarget !== config.adminTgId) {
+      if (targetUser) {
+        db.prepare(
+          `INSERT OR IGNORE INTO banned_users (tg_user_id, tg_username, duolingo_user_id, duolingo_username, reason)
+           VALUES (?, ?, ?, ?, ?)`,
+        ).run(
+          tgTarget,
+          targetUser.tg_username || "",
+          String(targetUser.duolingo_user_id || duoId || ""),
+          targetUser.duolingo_username || "",
+          "",
+        );
+      } else {
+        db.prepare("INSERT OR IGNORE INTO banned_users (tg_user_id) VALUES (?)").run(tgTarget);
+      }
     }
     json(res, 200, { ok: true });
     return;
@@ -406,11 +419,24 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && url.pathname === "/admin/api/user/unban") {
     const body = await readBody(req);
     const tgId = body ? parseInt(body.tgUserId, 10) : NaN;
-    if (!tgId || isNaN(tgId)) {
+    const duoId = body && body.duolingoUserId != null ? String(body.duolingoUserId) : "";
+    if ((!tgId || isNaN(tgId)) && !duoId) {
       json(res, 400, { error: "bad_request" });
       return;
     }
-    db.prepare("DELETE FROM banned_users WHERE tg_user_id = ?").run(tgId);
+    if (duoId) {
+      db.prepare("DELETE FROM banned_duo WHERE duolingo_user_id = ?").run(duoId);
+    }
+    let tgTarget = tgId && !isNaN(tgId) ? tgId : 0;
+    if (!tgTarget && duoId) {
+      const u = db.prepare("SELECT tg_user_id FROM users WHERE duolingo_user_id = ?").get(duoId);
+      if (u && u.tg_user_id) tgTarget = Number(u.tg_user_id);
+    }
+    if (tgTarget) {
+      const bRow = db.prepare("SELECT duolingo_user_id FROM banned_users WHERE tg_user_id = ?").get(tgTarget);
+      if (bRow && bRow.duolingo_user_id) db.prepare("DELETE FROM banned_duo WHERE duolingo_user_id = ?").run(String(bRow.duolingo_user_id));
+      db.prepare("DELETE FROM banned_users WHERE tg_user_id = ?").run(tgTarget);
+    }
     json(res, 200, { ok: true });
     return;
   }
@@ -463,19 +489,40 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/admin/api/bans") {
     const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
     const limit = 10;
-    const total = db.prepare("SELECT COUNT(*) as n FROM banned_users").get().n;
-    const rows = db
-      .prepare("SELECT * FROM banned_users ORDER BY banned_at DESC LIMIT ? OFFSET ?")
-      .all(limit, (page - 1) * limit);
-    json(res, 200, {
-      rows: rows.map((r) => ({
+    const tgBans = db.prepare("SELECT * FROM banned_users ORDER BY banned_at DESC").all();
+    const duoBans = db.prepare("SELECT * FROM banned_duo ORDER BY banned_at DESC").all();
+    const seen = new Set();
+    const all = [];
+    for (const r of tgBans) {
+      const duoS = r.duolingo_user_id ? String(r.duolingo_user_id) : "";
+      if (duoS) seen.add(duoS);
+      all.push({
         tgUserId: String(r.tg_user_id),
         tgUsername: r.tg_username || "",
-        duolingoUserId: r.duolingo_user_id || "",
+        duolingoUserId: duoS,
         duolingoUsername: r.duolingo_username || "",
         reason: r.reason || "",
         bannedAt: r.banned_at || "",
-      })),
+      });
+    }
+    for (const r of duoBans) {
+      const duoS = String(r.duolingo_user_id);
+      if (seen.has(duoS)) continue;
+      const u = db.prepare("SELECT tg_user_id, tg_username, duolingo_username FROM users WHERE duolingo_user_id = ?").get(duoS);
+      all.push({
+        tgUserId: u && u.tg_user_id ? String(u.tg_user_id) : "",
+        tgUsername: (u && u.tg_username) || "",
+        duolingoUserId: duoS,
+        duolingoUsername: (u && u.duolingo_username) || "",
+        reason: r.reason || "",
+        bannedAt: r.banned_at || "",
+      });
+    }
+    all.sort((a, b) => (a.bannedAt < b.bannedAt ? 1 : -1));
+    const total = all.length;
+    const rows = all.slice((page - 1) * limit, (page - 1) * limit + limit);
+    json(res, 200, {
+      rows,
       total,
       page,
       limit,

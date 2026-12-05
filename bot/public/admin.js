@@ -89,11 +89,9 @@ function userRowHtml(r) {
     <td class="c-act">
       <button class="mini" data-act="links" data-id="${esc(r.duolingoUserId)}" title="Связи — группы">🔗</button>
       <button class="mini" data-act="edit" data-id="${esc(r.duolingoUserId)}" title="Редактировать">✏️</button>
-      ${r.tgUserId
-        ? r.banned
-          ? `<button class="mini" data-act="unban" data-tg="${esc(r.tgUserId)}" title="Разбанить">✅</button>`
-          : `<button class="mini" data-act="ban" data-tg="${esc(r.tgUserId)}" title="Забанить">🚫</button>`
-        : ""}
+      ${r.banned
+        ? `<button class="mini" data-act="unban" data-tg="${esc(r.tgUserId)}" data-uid="${esc(r.duolingoUserId)}" title="Разбанить (тг + профиль)">✅</button>`
+        : `<button class="mini" data-act="ban" data-tg="${esc(r.tgUserId)}" data-uid="${esc(r.duolingoUserId)}" title="Забанить (тг + профиль)">🚫</button>`}
     </td>
   </tr>`;
 }
@@ -184,10 +182,10 @@ function onRowAction(ds) {
   } else if (ds.act === "links") {
     openLinksForUser(ds.id);
   } else if (ds.act === "ban") {
-    if (!confirm("Забанить пользователя " + ds.tg + "?")) return;
-    api("/admin/api/user/ban", { method: "POST", body: JSON.stringify({ tgUserId: ds.tg }) }).then(renderUsers);
+    if (!confirm("Забанить пользователя " + (ds.uid || ds.tg) + "?\nЗакроет тг-бота и скрипт (профиль Duolingo).")) return;
+    api("/admin/api/user/ban", { method: "POST", body: JSON.stringify({ tgUserId: ds.tg || undefined, duolingoUserId: ds.uid }) }).then(renderUsers);
   } else if (ds.act === "unban") {
-    api("/admin/api/user/unban", { method: "POST", body: JSON.stringify({ tgUserId: ds.tg }) }).then(renderUsers);
+    api("/admin/api/user/unban", { method: "POST", body: JSON.stringify({ tgUserId: ds.tg || undefined, duolingoUserId: ds.uid }) }).then(renderUsers);
   }
 }
 
@@ -288,10 +286,10 @@ async function renderBans() {
     ? d.rows
         .map(
           (r) => `<tr>
-        <td class="c-user">${r.tgUsername ? `<a class="lnk" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>` : esc(r.tgUserId)}<div class="sub">${esc(r.tgUserId)}</div></td>
+        <td class="c-user">${r.tgUsername ? `<a class="lnk" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>` : (r.tgUserId ? esc(r.tgUserId) : '<span class="muted">без тг</span>')}<div class="sub">${esc(r.tgUserId) || ""}</div></td>
         <td>${r.duolingoUsername ? esc(r.duolingoUsername) : '<span class="muted">—</span>'}<div class="sub">${esc(r.duolingoUserId) || ""}</div></td>
         <td class="nowrap">${esc(fmtDate(r.bannedAt))}</td>
-        <td class="c-act"><button class="mini" data-act="unban" data-tg="${esc(r.tgUserId)}">✅ Разбанить</button></td>
+        <td class="c-act"><button class="mini" data-act="unban" data-tg="${esc(r.tgUserId)}" data-uid="${esc(r.duolingoUserId)}" title="Разбанить (тг + профиль)">✅ Разбанить</button></td>
       </tr>`,
         )
         .join("")
@@ -313,8 +311,11 @@ async function renderBans() {
   );
   c.querySelectorAll("[data-act=unban]").forEach((b) =>
     b.addEventListener("click", () => {
-      if (!confirm("Разбанить " + b.dataset.tg + "?")) return;
-      api("/admin/api/user/unban", { method: "POST", body: JSON.stringify({ tgUserId: b.dataset.tg }) }).then(renderBans);
+      if (!confirm("Разбанить " + (b.dataset.uid || b.dataset.tg) + "? (тг + профиль)")) return;
+      api("/admin/api/user/unban", {
+        method: "POST",
+        body: JSON.stringify({ tgUserId: b.dataset.tg || undefined, duolingoUserId: b.dataset.uid }),
+      }).then(renderBans);
     }),
   );
 }

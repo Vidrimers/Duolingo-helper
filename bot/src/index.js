@@ -138,17 +138,39 @@ function settingsMenuKeyboard(L, tgId) {
 // рендер бан-листа с пагинацией
 async function renderBanList(ctx, page) {
   const perPage = 10;
-  const total = db.prepare("SELECT COUNT(*) as n FROM banned_users").get().n;
+  // бан-лист объединяет баны по тг и по duolingo-профилю
+  const tgBans = db.prepare("SELECT * FROM banned_users ORDER BY banned_at DESC").all();
+  const duoBans = db.prepare("SELECT * FROM banned_duo ORDER BY banned_at DESC").all();
+  const seenBan = new Set();
+  const mergedBans = [];
+  for (const r of tgBans) {
+    const duoS = r.duolingo_user_id ? String(r.duolingo_user_id) : "";
+    if (duoS) seenBan.add(duoS);
+    mergedBans.push(r);
+  }
+  for (const r of duoBans) {
+    const duoS = String(r.duolingo_user_id);
+    if (seenBan.has(duoS)) continue;
+    const u = db.prepare("SELECT tg_user_id, tg_username, duolingo_username FROM users WHERE duolingo_user_id = ?").get(duoS);
+    mergedBans.push({
+      tg_user_id: u && u.tg_user_id ? u.tg_user_id : null,
+      tg_username: u && u.tg_username ? u.tg_username : "",
+      duolingo_user_id: duoS,
+      duolingo_username: u && u.duolingo_username ? u.duolingo_username : "",
+      banned_at: r.banned_at,
+    });
+  }
+  const total = mergedBans.length;
   const totalPages = Math.max(1, Math.ceil(total / perPage));
   const p = Math.max(1, Math.min(page, totalPages));
-  const rows = db.prepare("SELECT * FROM banned_users ORDER BY banned_at DESC LIMIT " + perPage + " OFFSET " + ((p - 1) * perPage)).all();
+  const rows = mergedBans.slice((p - 1) * perPage, (p - 1) * perPage + perPage);
 
   let text = `🚫 <b>Бан-лист</b> (${total})\n\n`;
   if (!rows.length) {
     text += "Список пуст.";
   } else {
     for (const r of rows) {
-      const name = r.tg_username || r.tg_user_id;
+      const name = r.tg_username || r.tg_user_id || r.duolingo_username || r.duolingo_user_id;
       const duo = r.duolingo_username || r.duolingo_user_id || "—";
       text += `🚫 <b>${name}</b> · <code>${r.tg_user_id}</code>\n`;
       text += `   duo: ${duo} · ${r.banned_at}\n\n`;
@@ -158,8 +180,8 @@ async function renderBanList(ctx, page) {
   // кнопки пагинации + разбан для каждого
   const kb = [];
   for (const r of rows) {
-    const name = r.tg_username || r.tg_user_id;
-    kb.push([{ text: "✅ Разбанить " + name, callback_data: "unban_" + r.tg_user_id }]);
+    const name = r.tg_username || r.tg_user_id || r.duolingo_username || r.duolingo_user_id;
+    kb.push([{ text: "✅ Разбанить " + name, callback_data: r.tg_user_id ? "unban_" + r.tg_user_id : "unban_duo_" + r.duolingo_user_id }]);
   }
   const nav = [];
   if (p > 1) nav.push({ text: "← Назад", callback_data: "banlist_page_" + (p - 1) });
@@ -845,6 +867,31 @@ function jwtSub(jwt) {
   }
 }
 
+// бан по duolingo-профилю (действует и без тг-привязки)
+function isDuoBanned(duoId) {
+  if (!duoId) return false;
+  try {
+    return !!db.prepare("SELECT 1 AS ok FROM banned_duo WHERE duolingo_user_id = ?").get(String(duoId));
+  } catch {
+    return false;
+  }
+}
+
+function banDuoUser(duoId, reason) {
+  if (!duoId) return;
+  try {
+    db.prepare("INSERT OR REPLACE INTO banned_duo (duolingo_user_id, reason, banned_at) VALUES (?, ?, datetime('now'))")
+      .run(String(duoId), reason || "");
+  } catch {}
+}
+
+function unbanDuoUser(duoId) {
+  if (!duoId) return;
+  try {
+    db.prepare("DELETE FROM banned_duo WHERE duolingo_user_id = ?").run(String(duoId));
+  } catch {}
+}
+
 // облачный бэкап доступен только после привязки TG (строка в users)
 function isTgLinked(duoId) {
   return !!db.prepare("SELECT 1 AS ok FROM users WHERE duolingo_user_id = ?").get(String(duoId));
@@ -1303,6 +1350,23 @@ bot.on("callback_query", async (ctx) => {
     return;
   }
 
+  // === БАН ПО ПРОФИЛЮ (кнопка в оповещении о новом пользователе) ===
+  if (data.startsWith("admin_duoban_")) {
+    if (ctx.from.id !== config.adminTgId) { await ctx.answerCallbackQuery("⛔ Нет доступа"); return; }
+    const banId = String(data.replace("admin_duoban_", ""));
+    const linkedBan = db.prepare("SELECT * FROM users WHERE duolingo_user_id = ?").get(banId);
+    banDuoUser(banId);
+    if (linkedBan && linkedBan.tg_user_id) {
+      db.prepare(`INSERT OR IGNORE INTO banned_users (tg_user_id, tg_username, duolingo_user_id, duolingo_username, reason)
+        VALUES (?, ?, ?, ?, '')`).run(linkedBan.tg_user_id, linkedBan.tg_username || "", banId, linkedBan.duolingo_username || "");
+    }
+    await ctx.answerCallbackQuery("🚫 Забанен (тг + профиль)");
+    await ctx.editMessageReplyMarkup({
+      inline_keyboard: [[{ text: "🚫 Забанен", callback_data: "noop" }]],
+    }).catch(() => {});
+    return;
+  }
+
   // === СОМНИТЕЛЬНЫЕ ===
   if (data === "admin_sus_list") {
     if (ctx.from.id !== config.adminTgId) { await ctx.answerCallbackQuery("⛔ Нет доступа"); return; }
@@ -1348,6 +1412,7 @@ bot.on("callback_query", async (ctx) => {
     } else {
       db.prepare(`INSERT OR IGNORE INTO banned_users (tg_user_id) VALUES (?)`).run(targetTgId);
     }
+    if (targetUser) banDuoUser(targetUser.duolingo_user_id);
     await ctx.editMessageReplyMarkup({
       inline_keyboard: [[{ text: "🚫 Забанен", callback_data: "noop" }]],
     }).catch(() => {});
@@ -1358,11 +1423,24 @@ bot.on("callback_query", async (ctx) => {
   if (data.startsWith("unban_")) {
     if (ctx.from.id !== config.adminTgId) { await ctx.answerCallbackQuery("⛔ Нет доступа"); return; }
     const targetTgId = parseInt(data.replace("unban_", ""), 10);
+    const banRow = db.prepare("SELECT duolingo_user_id FROM banned_users WHERE tg_user_id = ?").get(targetTgId);
+    if (banRow && banRow.duolingo_user_id) unbanDuoUser(banRow.duolingo_user_id);
     db.prepare("DELETE FROM banned_users WHERE tg_user_id = ?").run(targetTgId);
     await ctx.answerCallbackQuery("✅ Разбанен");
     // обновляем бан-лист
     const page = 1;
     await renderBanList(ctx, page);
+    return;
+  }
+
+  if (data.startsWith("unban_duo_")) {
+    if (ctx.from.id !== config.adminTgId) { await ctx.answerCallbackQuery("⛔ Нет доступа"); return; }
+    const duoUid = String(data.replace("unban_duo_", ""));
+    unbanDuoUser(duoUid);
+    const duoUser = db.prepare("SELECT tg_user_id FROM users WHERE duolingo_user_id = ?").get(duoUid);
+    if (duoUser && duoUser.tg_user_id) db.prepare("DELETE FROM banned_users WHERE tg_user_id = ?").run(duoUser.tg_user_id);
+    await ctx.answerCallbackQuery("✅ Разбанен");
+    await renderBanList(ctx, 1);
     return;
   }
 
@@ -2493,6 +2571,11 @@ const httpServer = createServer((req, res) => {
           res.end(JSON.stringify({ error: "duolingoUserId required" }));
           return;
         }
+        if (isDuoBanned(duolingoUserId)) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "banned" }));
+          return;
+        }
 
         // шифруем JWT
         const jwtEncrypted = jwt ? encryptJWT(jwt) : null;
@@ -2535,6 +2618,11 @@ const httpServer = createServer((req, res) => {
       res.end(JSON.stringify({ error: "duolingoUserId required" }));
       return;
     }
+    if (isDuoBanned(duoId)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "banned" }));
+      return;
+    }
     const user = db.prepare("SELECT tg_username, tg_user_id, linked_at FROM users WHERE duolingo_user_id = ?").get(String(duoId));
     if (user) {
       res.writeHead(200, { "Content-Type": "application/json" });
@@ -2566,6 +2654,11 @@ const httpServer = createServer((req, res) => {
         if (!isTgLinked(duolingoUserId)) {
           res.writeHead(403, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: "not linked" }));
+          return;
+        }
+        if (isDuoBanned(duolingoUserId)) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "banned" }));
           return;
         }
         // один бэкап на пользователя: старый перезаписывается
@@ -2602,6 +2695,11 @@ const httpServer = createServer((req, res) => {
       res.end(JSON.stringify({ error: "not linked" }));
       return;
     }
+    if (isDuoBanned(duoId)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "banned" }));
+      return;
+    }
     const info = db.prepare("DELETE FROM backups WHERE duolingo_user_id = ?").run(String(duoId));
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, deleted: info.changes > 0 }));
@@ -2627,6 +2725,11 @@ const httpServer = createServer((req, res) => {
     if (!isTgLinked(duoId)) {
       res.writeHead(403, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "not linked" }));
+      return;
+    }
+    if (isDuoBanned(duoId)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "banned" }));
       return;
     }
     const row = db.prepare("SELECT data, created_at FROM backups WHERE duolingo_user_id = ?").get(String(duoId));
@@ -2684,6 +2787,11 @@ const httpServer = createServer((req, res) => {
           res.end(JSON.stringify({ error: "duolingoUserId required" }));
           return;
         }
+        if (isDuoBanned(duolingoUserId)) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "banned" }));
+          return;
+        }
         // сохраняем исключения 🛡 из скрипта (порог неактивности выбирается в боте)
         try {
           if (Array.isArray(excludeList)) {
@@ -2711,10 +2819,13 @@ const httpServer = createServer((req, res) => {
               {
                 parse_mode: "HTML",
                 reply_markup: {
-                  inline_keyboard: [[
-                    { text: "⚠️ Сомнительные", callback_data: "admin_sus_" + String(duolingoUserId) },
-                    { text: "🌐 Веб-админка", url: config.adminWebUrl },
-                  ]],
+                  inline_keyboard: [
+                    [
+                      { text: "⚠️ Сомнительные", callback_data: "admin_sus_" + String(duolingoUserId) },
+                      { text: "🚫 Забанить", callback_data: "admin_duoban_" + String(duolingoUserId) },
+                    ],
+                    [{ text: "🌐 Веб-админка", url: config.adminWebUrl }],
+                  ],
                 },
               }
             ).catch(() => {});
