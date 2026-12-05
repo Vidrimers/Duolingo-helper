@@ -5,8 +5,10 @@ import { config } from "./config.js";
 import db from "./db.js";
 import { encryptJWT, decryptJWT } from "./crypto.js";
 import { t, userLang, fmtNum, fmtSigned } from "./i18n.js";
+import { initAdmin, handleAdmin, createLoginCode, revokeAllSessions } from "./admin.js";
 
 const bot = new Bot(config.tgBotToken);
+initAdmin(bot);
 
 // язык ответа: "en" только если скрипт прислал "en", иначе "ru" (старые пользователи не переключаются)
 function langOf(tgId) {
@@ -190,6 +192,10 @@ function adminMenuKeyboard() {
       [
         { text: "📋 Логи", callback_data: "admin_logs" },
         { text: "💰 Баланс кошельков", callback_data: "admin_balance" },
+      ],
+      [
+        { text: "🌐 Веб-админка", callback_data: "admin_web" },
+        { text: "🔒 Выйти со всех сессий", callback_data: "admin_web_revoke" },
       ],
       [{ text: "← Назад", callback_data: "menu_main" }],
     ],
@@ -1004,6 +1010,37 @@ bot.on("callback_query", async (ctx) => {
     }
     await ctx.editMessageText("🔧 Админ-панель\n\nВыберите раздел:", {
       reply_markup: adminMenuKeyboard(),
+    });
+    return;
+  }
+
+  // вход в веб-админку: одноразовый код в ссылке
+  if (data === "admin_web") {
+    if (ctx.from.id !== config.adminTgId) {
+      await ctx.answerCallbackQuery("⛔ Нет доступа");
+      return;
+    }
+    const code = createLoginCode();
+    const link = config.adminWebUrl + "#code=" + code;
+    await safeEdit(
+      ctx,
+      "🌐 <b>Веб-админка</b>\n\nСсылка для входа (одноразовая, действует 5 минут):\n<a href=\"" + link + "\">" + link + "</a>\n\nСессия запомнится на 30 дней; завершить — кнопка «Выйти со всех сессий».",
+      {
+        parse_mode: "HTML",
+        reply_markup: { inline_keyboard: [[{ text: "← В админку", callback_data: "menu_admin" }]] },
+      },
+    );
+    return;
+  }
+
+  if (data === "admin_web_revoke") {
+    if (ctx.from.id !== config.adminTgId) {
+      await ctx.answerCallbackQuery("⛔ Нет доступа");
+      return;
+    }
+    revokeAllSessions();
+    await safeEdit(ctx, "🔒 Все веб-сессии завершены.", {
+      reply_markup: { inline_keyboard: [[{ text: "← В админку", callback_data: "menu_admin" }]] },
     });
     return;
   }
@@ -2376,6 +2413,12 @@ const httpServer = createServer((req, res) => {
   if (req.method === "OPTIONS") {
     res.writeHead(204);
     res.end();
+    return;
+  }
+
+  // веб-админка: статика + API с серверной проверкой сессии
+  if (req.url.startsWith("/admin")) {
+    handleAdmin(req, res);
     return;
   }
 

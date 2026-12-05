@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duolingo Helper — админка</title>
+<link rel="stylesheet" href="/admin/assets/admin.css">
+</head>
+<body>
+<div id="wrap">
+  <header id="top">
+    <div class="brand">Duolingo Helper · админка</div>
+    <div id="who"></div>
+  </header>
+
+  <section id="login" class="hidden">
+    <div class="login-card">
+      <h1>Вход</h1>
+      <p class="muted">Введите код из Telegram (кнопка «🌐 Веб-админка» в админ-панели бота).</p>
+      <form id="login-form">
+        <input id="code" type="text" autocomplete="one-time-code" placeholder="Одноразовый код" spellcheck="false">
+        <button type="submit">Войти</button>
+      </form>
+      <div id="login-msg" class="msg"></div>
+    </div>
+  </section>
+
+  <section id="app" class="hidden">
+    <nav id="tabs">
+      <button class="tab active" data-tab="all">Все</button>
+      <button class="tab" data-tab="tg">Связал тг</button>
+      <button class="tab" data-tab="notg">Не связал</button>
+      <button class="tab" data-tab="sus">Сомнительные</button>
+      <button class="tab" data-tab="banned">Забаненные</button>
+      <button class="tab" data-tab="links">Связи</button>
+    </nav>
+    <div id="content">
+      <p class="muted">Загрузка…</p>
+    </div>
+  </section>
+</div>
+<script src="/admin/assets/admin.js"></script>
+</body>
+</html>

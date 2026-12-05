@@ -196,5 +196,56 @@ try {
 try {
   db.exec(`ALTER TABLE users ADD COLUMN streak_saver INTEGER DEFAULT 0`);
 } catch {}
+// миграция: веб-админка — пометка «сомнительный» и заметка админа по установкам
+try {
+  db.exec(`ALTER TABLE script_installs ADD COLUMN suspicious INTEGER DEFAULT 0`);
+} catch {}
+try {
+  db.exec(`ALTER TABLE script_installs ADD COLUMN note TEXT`);
+} catch {}
+// миграция: веб-админка — сессии входа (httpOnly cookie) и одноразовые коды
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS admin_sessions (
+    token_hash TEXT PRIMARY KEY,
+    created_at INTEGER,
+    expires_at INTEGER,
+    revoked INTEGER DEFAULT 0
+  )`);
+} catch {}
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS admin_codes (
+    code_hash TEXT PRIMARY KEY,
+    created_at INTEGER,
+    expires_at INTEGER,
+    used INTEGER DEFAULT 0
+  )`);
+} catch {}
+// миграция: «Связи» — группы-метки (участник может быть в нескольких группах)
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS link_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    is_private INTEGER DEFAULT 0,
+    created_by TEXT,
+    created_at INTEGER,
+    renamed_by TEXT,
+    renamed_at INTEGER
+  )`);
+} catch {}
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS link_group_members (
+    group_id INTEGER NOT NULL,
+    duolingo_user_id TEXT NOT NULL,
+    added_at INTEGER,
+    PRIMARY KEY (group_id, duolingo_user_id)
+  )`);
+} catch {}
+// миграция: отклонённые подсказки связей
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS link_suggest_ignores (
+    pair_key TEXT PRIMARY KEY,
+    created_at INTEGER
+  )`);
+} catch {}
 
 export default db;

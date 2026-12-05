@@ -17,6 +17,7 @@ export const config = {
   tgBotToken: process.env.TG_BOT_TOKEN,
   adminTgId: Number(process.env.ADMIN_TG_ID),
   httpPort: Number(process.env.BOT_HTTP_PORT) || 3777,
+  adminWebUrl: process.env.ADMIN_WEB_URL || "http://89.124.70.156:3777/admin",
   jwtEncryptKey: process.env.JWT_ENCRYPT_KEY || "",
   // Донаты: публичные ссылки и адреса кошельков (кнопки скрываются, если не заданы)
   donationAlertsUrl: process.env.DONATION_ALERTS_URL || "",
