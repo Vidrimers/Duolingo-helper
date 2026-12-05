@@ -72,8 +72,11 @@ function userRowHtml(r) {
   const marks =
     (r.suspicious ? '<span class="mark sus" title="Сомнительный">⚠</span>' : "") +
     (r.banned ? '<span class="mark ban" title="Забанен">🚫</span>' : "");
+  const tgName = r.tgUsername
+    ? `<a class="lnk" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>`
+    : esc(r.tgUserId);
   const tg = r.tgUserId
-    ? `<div title="id ${esc(r.tgUserId)}${r.hasJwt ? " · JWT есть" : " · JWT нет"}">${esc(r.tgUsername || r.tgUserId)}</div><div class="sub">${esc(fmtDate(r.linkedAt))}</div>`
+    ? `<div title="id ${esc(r.tgUserId)}${r.hasJwt ? " · JWT есть" : " · JWT нет"}">${tgName}</div><div class="sub">${esc(fmtDate(r.linkedAt))}</div>`
     : '<span class="muted">—</span>';
   return `<tr>
     <td class="c-user">${name}<div class="sub">${esc(r.duolingoUserId)}</div></td>
@@ -209,7 +212,7 @@ async function openEdit(id) {
   const ov = modal(`
     <h2>Пользователь</h2>
     <div class="muted mono">${esc(r.duolingoUserId)}</div>
-    ${r.tgUserId ? `<div class="muted">Тг: ${esc(r.tgUsername || r.tgUserId)} · привязка ${esc(fmtDate(r.linkedAt))} · ${r.hasJwt ? "JWT есть" : "JWT нет"}</div>` : '<div class="muted">Тг не привязан</div>'}
+    ${r.tgUserId ? `<div class="muted">Тг: ${r.tgUsername ? `<a class="lnk" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>` : esc(r.tgUserId)} · привязка ${esc(fmtDate(r.linkedAt))} · ${r.hasJwt ? "JWT есть" : "JWT нет"}</div>` : '<div class="muted">Тг не привязан</div>'}
     <label>Username (ссылка на профиль)<input id="m-username" value="${esc(r.username)}" placeholder="duolingo username"></label>
     <label>Заметка админа<textarea id="m-note" rows="3" placeholder="Например: похож на второй аккаунт">${esc(r.note)}</textarea></label>
     <label class="row"><input id="m-sus" type="checkbox" ${r.suspicious ? "checked" : ""}> Сомнительный</label>
@@ -285,7 +288,7 @@ async function renderBans() {
     ? d.rows
         .map(
           (r) => `<tr>
-        <td class="c-user">${r.tgUsername ? "@" + esc(r.tgUsername) : esc(r.tgUserId)}<div class="sub">${esc(r.tgUserId)}</div></td>
+        <td class="c-user">${r.tgUsername ? `<a class="lnk" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>` : esc(r.tgUserId)}<div class="sub">${esc(r.tgUserId)}</div></td>
         <td>${r.duolingoUsername ? esc(r.duolingoUsername) : '<span class="muted">—</span>'}<div class="sub">${esc(r.duolingoUserId) || ""}</div></td>
         <td class="nowrap">${esc(fmtDate(r.bannedAt))}</td>
         <td class="c-act"><button class="mini" data-act="unban" data-tg="${esc(r.tgUserId)}">✅ Разбанить</button></td>
@@ -344,7 +347,7 @@ async function renderBugs() {
                     <button class="mini" data-bug="reply" data-id="${r.id}">💬 Ответить</button>`;
           }
           return `<div class="bug">
-            <div class="bug-h"><b>#${r.id}</b> · ${r.tgUsername ? "@" + esc(r.tgUsername) : esc(r.tgUserId)} · ${esc(fmtDate(r.createdAt))}</div>
+            <div class="bug-h"><b>#${r.id}</b> · ${r.tgUsername ? `<a class="lnk" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>` : esc(r.tgUserId)} · ${esc(fmtDate(r.createdAt))}</div>
             <div>${esc(msg)}</div>
             ${r.adminReply ? `<div class="muted">💬 ${esc(r.adminReply)}</div>` : ""}
             <div class="bug-act">${acts}</div>
