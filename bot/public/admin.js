@@ -91,15 +91,16 @@ function onSortClick(el) {
 // ─────────────────────── пользователи ───────────────────────
 
 function userRowHtml(r) {
+  const banCls = r.banned ? " banned" : "";
   const name = r.username
-    ? `<a class="lnk" href="https://www.duolingo.com/profile/${encodeURIComponent(r.username)}" target="_blank" rel="noopener">${esc(r.username)}</a>`
+    ? `<a class="lnk${banCls}" href="https://www.duolingo.com/profile/${encodeURIComponent(r.username)}" target="_blank" rel="noopener">${esc(r.username)}</a>`
     : '<span class="muted">—</span>';
   const marks =
     (r.suspicious ? '<span class="mark sus" title="Сомнительный">⚠</span>' : "") +
     (r.banned ? '<span class="mark ban" title="Забанен">🚫</span>' : "");
   const tgName = r.tgUsername
-    ? `<a class="lnk" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>`
-    : esc(r.tgUserId);
+    ? `<a class="lnk${banCls}" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>`
+    : (r.tgUserId ? `<span class="${banCls.trim()}">${esc(r.tgUserId)}</span>` : "");
   const tg = r.tgUserId
     ? `<div title="id ${esc(r.tgUserId)}${r.hasJwt ? " · JWT есть" : " · JWT нет"}">${tgName}</div><div class="sub">${esc(fmtDate(r.linkedAt))}</div>`
     : '<span class="muted">—</span>';
@@ -115,8 +116,8 @@ function userRowHtml(r) {
       <button class="mini" data-act="links" data-id="${esc(r.duolingoUserId)}" title="Связи — группы">🔗</button>
       <button class="mini" data-act="edit" data-id="${esc(r.duolingoUserId)}" title="Редактировать">✏️</button>
       ${r.banned
-        ? `<button class="mini" data-act="unban" data-tg="${esc(r.tgUserId)}" data-uid="${esc(r.duolingoUserId)}" title="Разбанить (тг + профиль)">✅</button>`
-        : `<button class="mini" data-act="ban" data-tg="${esc(r.tgUserId)}" data-uid="${esc(r.duolingoUserId)}" title="Забанить (тг + профиль)">🚫</button>`}
+        ? `<button class="mini btn-unban" data-act="unban" data-tg="${esc(r.tgUserId)}" data-uid="${esc(r.duolingoUserId)}" title="Разбанить (тг + профиль)">✅</button>`
+        : `<button class="mini btn-ban" data-act="ban" data-tg="${esc(r.tgUserId)}" data-uid="${esc(r.duolingoUserId)}" title="Забанить (тг + профиль)">🚫</button>`}
     </td>
   </tr>`;
 }
@@ -315,8 +316,8 @@ async function renderBans() {
     ? d.rows
         .map(
           (r) => `<tr>
-        <td class="c-user">${r.tgUsername ? `<a class="lnk" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>` : (r.tgUserId ? esc(r.tgUserId) : '<span class="muted">без тг</span>')}<div class="sub">${esc(r.tgUserId) || ""}</div></td>
-        <td>${r.duolingoUsername ? esc(r.duolingoUsername) : '<span class="muted">—</span>'}<div class="sub">${esc(r.duolingoUserId) || ""}</div></td>
+        <td class="c-user">${r.tgUsername ? `<a class="lnk banned" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>` : (r.tgUserId ? `<span class="banned">${esc(r.tgUserId)}</span>` : '<span class="muted">без тг</span>')}<div class="sub">${esc(r.tgUserId) || ""}</div></td>
+        <td>${r.duolingoUsername ? `<a class="lnk banned" href="https://www.duolingo.com/profile/${encodeURIComponent(r.duolingoUsername)}" target="_blank" rel="noopener">${esc(r.duolingoUsername)}</a>` : (r.duolingoUserId ? `<span class="banned">${esc(r.duolingoUserId)}</span>` : '<span class="muted">—</span>')}<div class="sub">${esc(r.duolingoUserId) || ""}</div></td>
         <td class="nowrap">${esc(fmtDate(r.bannedAt))}</td>
         <td class="c-act"><button class="mini" data-act="unban" data-tg="${esc(r.tgUserId)}" data-uid="${esc(r.duolingoUserId)}" title="Разбанить (тг + профиль)">✅ Разбанить</button></td>
       </tr>`,
@@ -378,7 +379,7 @@ async function renderBugs() {
                     <button class="mini" data-bug="reply" data-id="${r.id}">💬 Ответить</button>`;
           }
           return `<div class="bug">
-            <div class="bug-h"><b>#${r.id}</b> · ${r.tgUsername ? `<a class="lnk" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>` : esc(r.tgUserId)} · ${esc(fmtDate(r.createdAt))}</div>
+            <div class="bug-h"><b>#${r.id}</b> · ${r.tgUsername ? `<a class="lnk${r.banned ? " banned" : ""}" href="https://t.me/${encodeURIComponent(r.tgUsername)}" target="_blank" rel="noopener">@${esc(r.tgUsername)}</a>` : (r.banned ? `<span class="banned">${esc(r.tgUserId)}</span>` : esc(r.tgUserId))} · ${esc(fmtDate(r.createdAt))}</div>
             <div>${esc(msg)}</div>
             ${r.adminReply ? `<div class="muted">💬 ${esc(r.adminReply)}</div>` : ""}
             <div class="bug-act">${acts}</div>
@@ -518,10 +519,10 @@ function groupCard(g) {
           (m) => `<div class="member">
         ${
           m.username
-            ? `<a class="lnk" href="https://www.duolingo.com/profile/${encodeURIComponent(m.username)}" target="_blank" rel="noopener">${esc(m.username)}</a>`
+            ? `<a class="lnk${m.banned ? " banned" : ""}" href="https://www.duolingo.com/profile/${encodeURIComponent(m.username)}" target="_blank" rel="noopener">${esc(m.username)}</a>`
             : '<span class="muted">—</span>'
         }
-        <div class="sub">${esc(m.duolingoUserId)}</div>
+        <div class="sub${m.banned ? " banned" : ""}">${esc(m.duolingoUserId)}</div>
         <button class="mini" data-mem="remove" data-g="${g.id}" data-uid="${esc(m.duolingoUserId)}" title="Убрать из группы">✕</button>
       </div>`,
         )

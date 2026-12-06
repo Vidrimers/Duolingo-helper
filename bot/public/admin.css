@@ -150,6 +150,15 @@ button:disabled { opacity: .55; cursor: default; }
 .mark.sus { color: #c98a1b; }
 .mark.ban { color: #b3402f; }
 
+/* забаненные — красным во всех местах */
+.banned { color: #b3402f !important; }
+
+/* кнопки бана/разбана */
+.btn-ban { color: #b3402f; border-color: #e0b4ae; }
+.btn-ban:hover { background: #f7e4e1; }
+.btn-unban { color: #2c7a3f; border-color: #b7dfc0; }
+.btn-unban:hover { background: #e3f2e7; }
+
 button.mini {
   padding: 2px 7px;
   font-size: 12px;

@@ -616,6 +616,9 @@ async function handleApi(req, res, url) {
     const bugDir = url.searchParams.get("dir") === "asc" ? "asc" : "desc";
     bugRows.sort(makeCmp(bugSortKey[bugCol] || bugSortKey.updatedAt, bugDir));
     const rows = bugRows.slice((page - 1) * limit, (page - 1) * limit + limit);
+    const bannedTg = new Set(
+      db.prepare("SELECT tg_user_id FROM banned_users").all().map((x) => Number(x.tg_user_id)),
+    );
     json(res, 200, {
       rows: rows.map((r) => ({
         id: r.id,
@@ -626,6 +629,7 @@ async function handleApi(req, res, url) {
         adminReply: r.admin_reply || "",
         createdAt: r.created_at || "",
         updatedAt: r.updated_at || "",
+        banned: bannedTg.has(Number(r.tg_user_id)),
       })),
       total,
       page,
@@ -760,9 +764,10 @@ async function handleApi(req, res, url) {
     const groups = db.prepare("SELECT * FROM link_groups ORDER BY id DESC").all();
     const members = db
       .prepare(
-        "SELECT m.group_id, m.duolingo_user_id, m.added_at, si.username" +
+        "SELECT m.group_id, m.duolingo_user_id, m.added_at, si.username, bd.banned_at" +
           " FROM link_group_members m" +
-          " LEFT JOIN script_installs si ON si.duolingo_user_id = m.duolingo_user_id",
+          " LEFT JOIN script_installs si ON si.duolingo_user_id = m.duolingo_user_id" +
+          " LEFT JOIN banned_duo bd ON bd.duolingo_user_id = m.duolingo_user_id",
       )
       .all();
     const byGroup = new Map();
@@ -772,6 +777,7 @@ async function handleApi(req, res, url) {
         duolingoUserId: String(m.duolingo_user_id),
         username: m.username || "",
         addedAt: m.added_at || "",
+        banned: !!m.banned_at,
       });
     }
     const out = groups.map((g) => ({
