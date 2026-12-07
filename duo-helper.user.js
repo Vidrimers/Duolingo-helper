@@ -630,6 +630,9 @@ const BUILD_KIND = "github";
       "ui.install": "⬆️ Установить",
       "ui.donate": "Поддержать проект",
       "ui.license": "Лицензия",
+      "ad.snooze": "✕ не показывать сутки",
+      "ad.open": "Открыть",
+      "ad.skip": "Закрыть",
       "ui.statsOpened": "✓ Статистика открыта в новой вкладке",
       "ui.noAccount": "Не удалось определить аккаунт",
       "ui.noAccount2": "Не удалось определить ваш аккаунт",
@@ -1252,6 +1255,9 @@ const BUILD_KIND = "github";
       "ui.install": "⬆️ Install",
       "ui.donate": "Support the project",
       "ui.license": "License",
+      "ad.snooze": "✕ hide for a day",
+      "ad.open": "Open",
+      "ad.skip": "Close",
       "ui.statsOpened": "✓ Stats opened in a new tab",
       "ui.noAccount": "Couldn't detect the account",
       "ui.noAccount2": "Couldn't detect your account",
@@ -2604,6 +2610,101 @@ const BUILD_KIND = "github";
             .dh-donate-link:hover {
                 color: #ccc;
                 text-decoration: underline;
+            }
+
+            /* ===== Ad bar (bottom) ===== */
+            .dh-adbar {
+                position: fixed;
+                left: 16px;
+                right: 16px;
+                bottom: 12px;
+                z-index: 2147483646;
+                pointer-events: auto;
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                max-width: 720px;
+                margin: 0 auto;
+                padding: 10px 12px;
+                background: #fff;
+                color: #222;
+                border: 1px solid #c9d1d9;
+                border-radius: 10px;
+                box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+                font: 13px/1.35 system-ui, -apple-system, Segoe UI, sans-serif;
+                animation: dh-ad-in 0.25s ease;
+            }
+            @keyframes dh-ad-in {
+                from { opacity: 0; transform: translateY(12px); }
+                to { opacity: 1; transform: none; }
+            }
+            .dh-adbar .dh-ad-img {
+                width: 64px;
+                height: 64px;
+                flex-shrink: 0;
+                border-radius: 8px;
+                background: #f0f3f6;
+                object-fit: contain;
+            }
+            .dh-adbar .dh-ad-body { flex: 1; min-width: 0; }
+            .dh-adbar .dh-ad-title {
+                font-weight: 600;
+                font-size: 13px;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .dh-adbar .dh-ad-desc {
+                font-size: 12px;
+                color: #555;
+                display: -webkit-box;
+                -webkit-line-clamp: 2;
+                -webkit-box-orient: vertical;
+                overflow: hidden;
+            }
+            .dh-adbar .dh-ad-actions {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                flex-shrink: 0;
+            }
+            .dh-adbar .dh-ad-link {
+                display: inline-block;
+                padding: 7px 12px;
+                border-radius: 8px;
+                background: #1b5e9e;
+                color: #fff;
+                text-decoration: none;
+                font-weight: 600;
+                font-size: 12px;
+                white-space: nowrap;
+            }
+            .dh-adbar .dh-ad-link:hover { background: #154a7e; }
+            .dh-adbar .dh-ad-x {
+                border: 1px solid #c9d1d9;
+                background: #f7f9fb;
+                color: #555;
+                border-radius: 8px;
+                padding: 6px 8px;
+                font-size: 11px;
+                cursor: pointer;
+                white-space: nowrap;
+            }
+            .dh-adbar .dh-ad-x:hover { background: #eef2f6; }
+            .dh-adbar.dh-theme-dmd {
+                background: #1a1a1a;
+                color: #eee;
+                border-color: #444;
+            }
+            .dh-adbar.dh-theme-dmd .dh-ad-desc { color: #bbb; }
+            .dh-adbar.dh-theme-dmd .dh-ad-x {
+                background: #2a2a2a;
+                color: #ccc;
+                border-color: #444;
+            }
+            .dh-adbar.dh-theme-glass {
+                background: rgba(255,255,255,0.82);
+                backdrop-filter: blur(12px);
             }
 
             .dh-op-status:empty { display: none; }
@@ -8293,6 +8394,100 @@ const BUILD_KIND = "github";
     } catch {}
   }
 
+  // ========== РЕКЛАМА (модалка снизу, контент с сервера) ==========
+  function hideAdBar() {
+    try {
+      const n = document.getElementById("dh-adbar");
+      if (n) n.remove();
+    } catch {}
+  }
+
+  function maybeShowAd() {
+    if (accessBlocked) return;
+    const myId = getMyId();
+    if (!myId) return;
+    GM_xmlhttpRequest({
+      method: "GET",
+      url: BOT_API + "/api/ads?duolingoUserId=" + encodeURIComponent(myId) + "&lang=" + encodeURIComponent(uiLang()),
+      timeout: 8000,
+      onload(r) {
+        try {
+          if (r.status === 403) {
+            const bd = JSON.parse(r.responseText || "null");
+            if (bd && bd.error === "banned") markAccessBlocked();
+            return;
+          }
+          const d = JSON.parse(r.responseText || "null");
+          const ad = d && d.ad;
+          if (!ad || !ad.title) return;
+          renderAdBar(ad);
+        } catch {}
+      },
+    });
+  }
+
+  function renderAdBar(ad) {
+    hideAdBar();
+    const host = document.getElementById(HOST_ID) || document.documentElement;
+    const shadowRoot = host.shadowRoot || host;
+    const bar = document.createElement("div");
+    bar.id = "dh-adbar";
+    bar.className = "dh-adbar dh-theme-" + ((DATA.settings && DATA.settings.theme) || "win95");
+    const imgHtml = ad.imageDataUrl
+      ? `<img class="dh-ad-img" src="${ad.imageDataUrl}" alt="">`
+      : `<div class="dh-ad-img"></div>`;
+    const linkLabel = ad.linkLabel || t("ad.open");
+    bar.innerHTML = `
+      ${imgHtml}
+      <div class="dh-ad-body">
+        <div class="dh-ad-title"></div>
+        <div class="dh-ad-desc"></div>
+      </div>
+      <div class="dh-ad-actions">
+        <a class="dh-ad-link" target="_blank" rel="noopener"></a>
+        <button class="dh-ad-x" data-ad="skip">✕</button>
+        <button class="dh-ad-x" data-ad="snooze"></button>
+      </div>`;
+    bar.querySelector(".dh-ad-title").textContent = String(ad.title || "");
+    bar.querySelector(".dh-ad-desc").textContent = String(ad.desc || "");
+    const link = bar.querySelector(".dh-ad-link");
+    link.textContent = String(linkLabel);
+    link.href = String(ad.link || "#");
+    const skipBtn = bar.querySelector('[data-ad="skip"]');
+    const snoozeBtn = bar.querySelector('[data-ad="snooze"]');
+    skipBtn.title = t("ad.skip");
+    snoozeBtn.title = t("ad.snooze");
+    snoozeBtn.textContent = t("ad.snooze");
+    bar.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-ad]");
+      if (!b) return;
+      if (b.dataset.ad === "skip") {
+        hideAdBar();
+        return;
+      }
+      if (b.dataset.ad === "snooze") {
+        hideAdBar();
+        GM_xmlhttpRequest({
+          method: "POST",
+          url: BOT_API + "/api/ads/snooze",
+          headers: { "content-type": "application/json" },
+          data: JSON.stringify({ duolingoUserId: myIdSafe() }),
+          timeout: 5000,
+        });
+      }
+    });
+    if (shadowRoot !== document.documentElement) shadowRoot.appendChild(bar);
+    else document.documentElement.appendChild(bar);
+  }
+
+  function myIdSafe() {
+    try {
+      return getMyId() || "";
+    } catch {
+      return "";
+    }
+  }
+
   async function collectStats() {
     const myId = getMyId();
     if (!myId) return;
@@ -13639,6 +13834,9 @@ function savePage() {
     // страховка: сохранить настройки при уходе со страницы
     window.addEventListener("pagehide", () => saveData());
     window.addEventListener("beforeunload", () => saveData());
+
+    // реклама с сервера — через паузу после загрузки
+    try { setTimeout(maybeShowAd, 12000); } catch {}
 
     // стартовое состояние окна
     applyStartState();
