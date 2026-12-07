@@ -11245,10 +11245,38 @@ function savePage() {
     overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
     overlay.querySelector('[data-donate="close"]').addEventListener("click", close);
 
+    let msgTimer = 0;
     const msg = (text, isErr) => {
       const el = overlay.querySelector('[data-donate="msg"]');
       el.textContent = text || "";
       el.style.color = isErr ? "#c0392b" : "";
+      clearTimeout(msgTimer);
+      if (text) {
+        msgTimer = setTimeout(() => {
+          if (el.isConnected) {
+            el.textContent = "";
+            el.style.color = "";
+          }
+        }, 2500);
+      }
+    };
+
+    // короткая подсветка скопированного текста
+    const flashCopy = (el) => {
+      try {
+        const prev = el.style.background;
+        el.style.background = "rgba(27, 94, 158, 0.22)";
+        el.style.borderRadius = "3px";
+        setTimeout(() => {
+          if (!el.isConnected) return;
+          el.style.background = prev;
+        }, 1200);
+      } catch {}
+    };
+
+    const copyAndFlash = (el) => {
+      flashCopy(el);
+      copyText(el.textContent).then(() => msg(t("donate.copied"))).catch(() => msg(t("donate.copyFail"), true));
     };
 
     // кошельки
@@ -11280,7 +11308,7 @@ function savePage() {
           box.addEventListener("click", (e) => {
             const el = e.target.closest("[data-copy-addr]");
             if (!el) return;
-            copyText(el.textContent).then(() => msg(t("donate.copied"))).catch(() => msg(t("donate.copyFail"), true));
+            copyAndFlash(el);
           });
         } catch {
           overlay.querySelector('[data-donate="wallets"]').innerHTML =
@@ -11344,7 +11372,7 @@ function savePage() {
             pay.addEventListener("click", (e) => {
               const el = e.target.closest("[data-copy-pay],[data-copy-code]");
               if (!el) return;
-              copyText(el.textContent).then(() => msg(t("donate.copied")));
+              copyAndFlash(el);
             });
           });
           // кошельки для оплаты отключения
