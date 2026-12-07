@@ -885,9 +885,19 @@ async function renderAdRequests(root) {
 
 async function renderDonations(root) {
   root.innerHTML = '<p class="muted">Загружаю донаты…</p>';
-  const d = await api("/admin/api/donations");
-  if (d.unauthorized) return show("login");
+  const [d, dw] = await Promise.all([api("/admin/api/donations"), api("/admin/api/wallets")]);
+  if (d.unauthorized || dw.unauthorized) return show("login");
   const list = d.rows || [];
+  // валюты — из кошельков (уникальные, в порядке списка)
+  const seen = new Set();
+  const currencies = [];
+  for (const w of dw.wallets || []) {
+    const c = String(w.currency || "").toUpperCase();
+    if (c && !seen.has(c)) {
+      seen.add(c);
+      currencies.push(c);
+    }
+  }
   root.innerHTML = `
     <div class="wallets-head">
       <p class="muted">Журнал донатов (с момента включения фичи).</p>
@@ -914,10 +924,11 @@ async function renderDonations(root) {
       </tbody>
     </table>`;
   $("#dn-add").addEventListener("click", () => {
+    const curOpts = currencies.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
     const ov = modal(`
       <h2>Донат вручную</h2>
       <label>Тип<select id="dn-kind"><option value="donate">донат</option><option value="ad-removal">откл. рекламы</option></select></label>
-      <label>Валюта<input id="dn-cur" placeholder="USDT"></label>
+      <label>Валюта<select id="dn-cur">${curOpts || '<option value="">—</option>'}</select></label>
       <label>Сумма<input id="dn-amt" type="number" step="any"></label>
       <label>Пользователь (duolingo id)<input id="dn-uid" class="mono"></label>
       <label>Заметка<input id="dn-note"></label>
