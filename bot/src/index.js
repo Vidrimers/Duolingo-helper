@@ -1123,51 +1123,63 @@ function donateMenuText(L) {
   return t(L, "donate.text");
 }
 
+// иконка по валюте; незнакомая валюта — без иконки
+function walletIcon(currency) {
+  const c = String(currency || "").toUpperCase();
+  if (c === "KAS") return "💎";
+  if (c === "TON") return "💠";
+  if (c === "USDT" || c === "TRX") return "💵";
+  if (c === "BTC") return "₿";
+  return "💰";
+}
+
 function donateMenuKeyboard(L) {
+  // только кошельки с галочкой «показывать в тг», в порядке из админки
   const rows = [];
-  if (config.donationAlertsUrl) rows.push([{ text: "🎁 DonationAlerts", url: config.donationAlertsUrl }]);
-  rows.push([{ text: t(L, "donate.allWays"), url: "https://vidrimers.site/donate" }]);
-  const crypto = [];
-  if (config.kaspaAddress) crypto.push({ text: "💎 Kaspa", callback_data: "donate_kaspa" });
-  if (config.tonAddress) crypto.push({ text: "💠 TON", callback_data: "donate_ton" });
-  if (config.usdtAddress) crypto.push({ text: "💵 USDT (TRC-20)", callback_data: "donate_usdt" });
+  const crypto = listWallets("tg").map((w) => ({
+    text: walletIcon(w.currency) + " " + (w.label || w.currency),
+    callback_data: "donate_w_" + w.id,
+  }));
   for (let i = 0; i < crypto.length; i += 2) rows.push(crypto.slice(i, i + 2));
+  if (!crypto.length) rows.push([{ text: t(L, "donate.noWallets"), callback_data: "noop" }]);
   rows.push([{ text: t(L, "common.back"), callback_data: "menu_main" }]);
   return { inline_keyboard: rows };
 }
 
-function donateAddressView(kind, L) {
-  const map = {
-    kaspa: {
-      icon: "💎", label: "Kaspa",
-      title: "💎 <b>Kaspa (KAS)</b>",
-      addr: config.kaspaAddress,
-      info: t(L, "donate.kaspaInfo"),
-    },
-    ton: {
-      icon: "💠", label: "TON",
-      title: "💠 <b>TON (Toncoin)</b>",
-      addr: config.tonAddress,
-      info: t(L, "donate.tonInfo"),
-    },
-    usdt: {
-      icon: "💵", label: "USDT",
-      title: "💵 <b>USDT (TRC-20)</b>",
-      addr: config.usdtAddress,
-      info: t(L, "donate.usdtInfo"),
-    },
-  };
-  const m = map[kind];
-  if (!m || !m.addr) {
+function donateAddressView(walletId, L) {
+  const w = listWallets().find((x) => Number(x.id) === Number(walletId) && Number(x.showTg));
+  if (!w) {
     return {
-      text: t(L, "donate.walletMissing", { label: m ? m.label : "?" }),
+      text: t(L, "donate.walletMissing", { label: String(walletId) }),
       kb: { inline_keyboard: [[{ text: t(L, "common.back"), callback_data: "donate_menu" }]] },
     };
   }
+  const cur = String(w.currency || "").toUpperCase();
+  const info =
+    cur === "USDT"
+      ? t(L, "donate.usdtInfo")
+      : cur === "KAS"
+        ? t(L, "donate.kaspaInfo")
+        : cur === "TON"
+          ? t(L, "donate.tonInfo")
+          : "";
+  const title = walletIcon(cur) + " <b>" + escHtml(cur) + (w.label ? " · " + escHtml(w.label) : "") + "</b>";
   return {
-    text: m.title + "\n\n" + t(L, "donate.addr", { addr: m.addr, info: m.info }),
+    text: title + "\n\n" + t(L, "donate.addr", { addr: w.address, info }),
     kb: { inline_keyboard: [[{ text: t(L, "common.backToDoante"), callback_data: "donate_menu" }]] },
   };
+}
+
+function escHtml(s) {
+  const AMP = "&" + "amp;";
+  const LT = "&" + "lt;";
+  const GT = "&" + "gt;";
+  const QU = "&" + "quot;";
+  return String(s == null ? "" : s)
+    .split("&").join(AMP)
+    .split("<").join(LT)
+    .split(">").join(GT)
+    .split('"').join(QU);
 }
 
 // обработка инлайн-кнопок
@@ -2274,18 +2286,22 @@ bot.on("callback_query", async (ctx) => {
     return;
   }
 
-  if (data === "donate_kaspa" || data === "donate_ton" || data === "donate_usdt") {
-    const kind = data.replace("donate_", "");
-    const view = donateAddressView(kind, L);
+  if (data.startsWith("donate_w_")) {
+    const walletId = Number(data.replace("donate_w_", ""));
+    const view = donateAddressView(walletId, L);
     await safeEdit(ctx, view.text, {
       parse_mode: "HTML",
       reply_markup: view.kb,
     });
-    const meta = kind === "kaspa" ? { icon: "💎", label: "Kaspa" } : kind === "ton" ? { icon: "💠", label: "TON" } : { icon: "💵", label: "USDT" };
-    bot.api.sendMessage(config.adminTgId,
-      `${meta.icon} <b>Донат: ${meta.label}</b>\n👤 @${ctx.from.username || ctx.from.id} (ID: <code>${ctx.from.id}</code>) открыл адрес ${meta.label}`,
-      { parse_mode: "HTML" }
-    ).catch(() => {});
+    try {
+      const w = listWallets().find((x) => Number(x.id) === walletId);
+      if (w) {
+        bot.api.sendMessage(config.adminTgId,
+          `${walletIcon(w.currency)} <b>Донат: ${escHtml(w.currency)}</b>\n👤 @${ctx.from.username || ctx.from.id} (ID: <code>${ctx.from.id}</code>) открыл адрес`,
+          { parse_mode: "HTML" }
+        ).catch(() => {});
+      }
+    } catch {}
     return;
   }
 
