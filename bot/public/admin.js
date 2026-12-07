@@ -584,7 +584,14 @@ function openWalletEdit(w, list) {
   const isNew = !w;
   const ov = modal(`
     <h2>${isNew ? "Новый кошелёк" : "Кошелёк"}</h2>
-    <label>Валюта<input id="w-currency" value="${esc(w ? w.currency : "")}" placeholder="USDT / BTC / KAS…"></label>
+    <label>Валюта<input id="w-currency" value="${esc(w ? w.currency : "")}" placeholder="USDT / BTC / KAS…" list="w-cur-list"></label>
+    <datalist id="w-cur-list">
+      <option value="KAS"></option>
+      <option value="TON"></option>
+      <option value="USDT"></option>
+      <option value="BTC"></option>
+      <option value="TRX"></option>
+    </datalist>
     <label>Адрес<input id="w-address" class="mono" value="${esc(w ? w.address : "")}" spellcheck="false"></label>
     <label>Подпись<input id="w-label" value="${esc(w ? w.label : "")}" placeholder="Например: USDT (TRC-20)"></label>
     <div class="modal-act">
