@@ -6,7 +6,7 @@ import db from "./db.js";
 import { encryptJWT, decryptJWT } from "./crypto.js";
 import { t, userLang, fmtNum, fmtSigned } from "./i18n.js";
 import { initAdmin, handleAdmin, createLoginCode, revokeAllSessions } from "./admin.js";
-import { ensureWalletsSeeded } from "./wallets.js";
+import { ensureWalletsSeeded, listWallets, walletQr } from "./wallets.js";
 import {
   getAdForUser,
   snoozeAds,
@@ -3003,6 +3003,23 @@ const httpServer = createServer((req, res) => {
         res.end(JSON.stringify({ error: e.message }));
       }
     });
+    return;
+  }
+
+  // === КОШЕЛЬКИ (список для скрипта: «Поддержать проект») ===
+  if (req.method === "GET" && req.url.startsWith("/api/wallets")) {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const where = url.searchParams.get("where") || "script";
+    const list = listWallets(where === "tg" || where === "ad_removal" ? where : "script");
+    Promise.all(list.map(async (w) => ({ ...w, qr: await walletQr(w.address) })))
+      .then((withQr) => {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, wallets: withQr }));
+      })
+      .catch(() => {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "wallets_failed" }));
+      });
     return;
   }
 

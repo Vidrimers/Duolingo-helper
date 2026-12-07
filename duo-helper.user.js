@@ -633,6 +633,23 @@ const BUILD_KIND = "github";
       "ad.snooze": "✕ не показывать сутки",
       "ad.open": "Открыть",
       "ad.skip": "Закрыть",
+      "donate.title": "Поддержать проект",
+      "donate.wallets": "Кошельки",
+      "donate.loading": "Загрузка…",
+      "donate.noWallets": "Кошельков пока нет.",
+      "donate.loadFail": "Не удалось загрузить.",
+      "donate.copied": "✓ Адрес скопирован",
+      "donate.copyFail": "Не удалось скопировать",
+      "donate.copy": "Скопировать адрес",
+      "donate.removeAds": "Отключить рекламу",
+      "donate.removeAdsHint": "Выберите валюту, переведите сумму и укажите код платежа в комментарии.",
+      "donate.noPrices": "Цены пока не заданы.",
+      "donate.createRequest": "Создать заявку",
+      "donate.price": "Цена",
+      "donate.payTo": "Адрес для перевода",
+      "donate.payCode": "Код платежа",
+      "donate.payNote": "Код указывайте в комментарии к переводу — по нему найдём оплату.",
+      "donate.requestSent": "Заявка создана — после оплаты её подтвердит админ.",
       "ui.statsOpened": "✓ Статистика открыта в новой вкладке",
       "ui.noAccount": "Не удалось определить аккаунт",
       "ui.noAccount2": "Не удалось определить ваш аккаунт",
@@ -1258,6 +1275,23 @@ const BUILD_KIND = "github";
       "ad.snooze": "✕ hide for a day",
       "ad.open": "Open",
       "ad.skip": "Close",
+      "donate.title": "Support the project",
+      "donate.wallets": "Wallets",
+      "donate.loading": "Loading…",
+      "donate.noWallets": "No wallets yet.",
+      "donate.loadFail": "Failed to load.",
+      "donate.copied": "✓ Address copied",
+      "donate.copyFail": "Copy failed",
+      "donate.copy": "Copy address",
+      "donate.removeAds": "Turn off ads",
+      "donate.removeAdsHint": "Pick a currency, send the amount and put the payment code in the comment.",
+      "donate.noPrices": "Prices not set yet.",
+      "donate.createRequest": "Create request",
+      "donate.price": "Price",
+      "donate.payTo": "Send to",
+      "donate.payCode": "Payment code",
+      "donate.payNote": "Put the code in the payment comment — that's how we'll find it.",
+      "donate.requestSent": "Request created — an admin will confirm after payment.",
       "ui.statsOpened": "✓ Stats opened in a new tab",
       "ui.noAccount": "Couldn't detect the account",
       "ui.noAccount2": "Couldn't detect your account",
@@ -5242,7 +5276,7 @@ const BUILD_KIND = "github";
             </div>
         </div>
         <div class="dh-footer">
-            <a class="dh-donate-link" href="https://vidrimers.su/donate" target="_blank" rel="noopener">${t("ui.donate")}</a>
+            <a class="dh-donate-link" id="dh-donate-link" href="#" style="cursor:pointer">${t("ui.donate")}</a>
             <span style="opacity:0.4;margin:0 6px">·</span>
             <a class="dh-donate-link" id="dh-license-link" href="#" style="cursor:pointer">${t("ui.license")}</a>
         </div>
@@ -5388,6 +5422,7 @@ const BUILD_KIND = "github";
       cloudDelete: modal.querySelector("#dh-cloud-delete"),
       cloudStatus: modal.querySelector("#dh-cloud-status"),
       licenseLink: modal.querySelector("#dh-license-link"),
+      donateLink: modal.querySelector("#dh-donate-link"),
       statsToggle: modal.querySelector("#dh-stats-toggle"),
       statsBody: modal.querySelector("#dh-stats-body"),
       dashToggle: modal.querySelector("#dh-dash-toggle"),
@@ -11166,6 +11201,178 @@ function savePage() {
     });
   }
 
+  // ========== «Поддержать проект»: кошельки + отключение рекламы ==========
+  function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+    } catch {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = String(text);
+      ta.style.cssText = "position:fixed;left:-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      return Promise.resolve();
+    } catch {
+      return Promise.reject();
+    }
+  }
+
+  function showDonateModal() {
+    if (!shadow) return;
+    const theme = DATA.settings.theme || "win95";
+    let adRemovalWallets = [];
+    const overlay = document.createElement("div");
+    overlay.className = "dh-confirm-overlay dh-theme-" + theme;
+    overlay.innerHTML = `
+      <div class="dh-confirm-box" style="width:420px">
+        <div class="dh-confirm-title">${t("donate.title")}</div>
+        <div class="dh-confirm-body" style="max-height:60vh;overflow:auto">
+          <div style="font-size:11px;opacity:0.7;margin-bottom:6px">${t("donate.wallets")}</div>
+          <div data-donate="wallets"><div class="dh-muted" style="font-size:11px">${t("donate.loading")}</div></div>
+          <div style="font-size:11px;opacity:0.7;margin:12px 0 6px">${t("donate.removeAds")}</div>
+          <div data-donate="ads"><div class="dh-muted" style="font-size:11px">${t("donate.loading")}</div></div>
+          <div class="dh-muted" data-donate="msg" style="font-size:11px;margin-top:8px;min-height:14px"></div>
+        </div>
+        <div class="dh-confirm-actions">
+          <button class="dh-btn dh-btn-primary" data-donate="close">${t("ui.ok")}</button>
+        </div>
+      </div>`;
+    shadow.appendChild(overlay);
+    const close = () => overlay.remove();
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    overlay.querySelector('[data-donate="close"]').addEventListener("click", close);
+
+    const msg = (text, isErr) => {
+      const el = overlay.querySelector('[data-donate="msg"]');
+      el.textContent = text || "";
+      el.style.color = isErr ? "#c0392b" : "";
+    };
+
+    // кошельки
+    GM_xmlhttpRequest({
+      method: "GET",
+      url: BOT_API + "/api/wallets?where=script",
+      timeout: 10000,
+      onload(r) {
+        try {
+          const d = JSON.parse(r.responseText || "null");
+          const list = (d && d.wallets) || [];
+          const box = overlay.querySelector('[data-donate="wallets"]');
+          if (!list.length) {
+            box.innerHTML = `<div class="dh-muted" style="font-size:11px">${t("donate.noWallets")}</div>`;
+            return;
+          }
+          box.innerHTML = list
+            .map(
+              (w, i) => `
+            <div style="display:flex;gap:10px;align-items:center;padding:8px;border:1px solid rgba(128,128,128,0.25);border-radius:8px;margin-bottom:6px">
+              ${w.qr ? `<img src="${w.qr}" alt="" style="width:64px;height:64px;flex-shrink:0;border-radius:4px">` : ""}
+              <div style="flex:1;min-width:0">
+                <div style="font-weight:600;font-size:12px">${w.currency}${w.label ? " · " + w.label : ""}</div>
+                <div class="dh-muted" data-copy-addr="${i}" style="font-size:10px;word-break:break-all;cursor:pointer;opacity:0.85" title="${t("donate.copy")}">${w.address}</div>
+              </div>
+            </div>`,
+            )
+            .join("");
+          box.addEventListener("click", (e) => {
+            const el = e.target.closest("[data-copy-addr]");
+            if (!el) return;
+            copyText(el.textContent).then(() => msg(t("donate.copied"))).catch(() => msg(t("donate.copyFail"), true));
+          });
+        } catch {
+          overlay.querySelector('[data-donate="wallets"]').innerHTML =
+            `<div class="dh-muted" style="font-size:11px">${t("donate.loadFail")}</div>`;
+        }
+      },
+      onerror() {
+        overlay.querySelector('[data-donate="wallets"]').innerHTML =
+          `<div class="dh-muted" style="font-size:11px">${t("donate.loadFail")}</div>`;
+      },
+    });
+
+    // отключение рекламы: цены
+    GM_xmlhttpRequest({
+      method: "GET",
+      url: BOT_API + "/api/ads/prices",
+      timeout: 10000,
+      onload(r) {
+        try {
+          const d = JSON.parse(r.responseText || "null");
+          const prices = (d && d.prices) || [];
+          const box = overlay.querySelector('[data-donate="ads"]');
+          if (!prices.length) {
+            box.innerHTML = `<div class="dh-muted" style="font-size:11px">${t("donate.noPrices")}</div>`;
+            return;
+          }
+          const opts = prices.map((p) => `<option value="${p.currency}">${p.currency} — ${p.amount}</option>`).join("");
+          box.innerHTML = `
+            <div style="font-size:11px;margin-bottom:6px">${t("donate.removeAdsHint")}</div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <select class="dh-input" data-donate="cur" style="width:auto">${opts}</select>
+              <button class="dh-btn" data-donate="ask">${t("donate.createRequest")}</button>
+            </div>
+            <div data-donate="pay" style="margin-top:8px"></div>`;
+          box.querySelector('[data-donate="ask"]').addEventListener("click", () => {
+            const cur = box.querySelector('[data-donate="cur"]').value;
+            const price = prices.find((p) => p.currency === cur) || {};
+            const code = "AD-" + Math.random().toString(36).slice(2, 6).toUpperCase();
+            const pay = box.querySelector('[data-donate="pay"]');
+            const wallet = adRemovalWallets.find((w) => w.currency === cur);
+            pay.innerHTML = `
+              <div style="font-size:11px;padding:8px;border:1px dashed rgba(128,128,128,0.35);border-radius:8px">
+                <div><b>${t("donate.price")}:</b> ${price.amount != null ? price.amount : "—"} ${cur}</div>
+                ${wallet ? `<div style="word-break:break-all;margin-top:4px"><b>${t("donate.payTo")}:</b> <span data-copy-pay style="cursor:pointer" title="${t("donate.copy")}">${wallet.address}</span></div>` : ""}
+                <div style="margin-top:4px"><b>${t("donate.payCode")}:</b> <span data-copy-code style="cursor:pointer" font-weight:600">${code}</span></div>
+                <div class="dh-muted" style="margin-top:4px;font-size:10px">${t("donate.payNote")}</div>
+              </div>`;
+            GM_xmlhttpRequest({
+              method: "POST",
+              url: BOT_API + "/api/ads/removal-request",
+              headers: { "content-type": "application/json" },
+              data: JSON.stringify({
+                duolingoUserId: myIdSafe(),
+                currency: cur,
+                amount: price.amount,
+                note: code,
+              }),
+              timeout: 8000,
+            });
+            msg(t("donate.requestSent"));
+            pay.addEventListener("click", (e) => {
+              const el = e.target.closest("[data-copy-pay],[data-copy-code]");
+              if (!el) return;
+              copyText(el.textContent).then(() => msg(t("donate.copied")));
+            });
+          });
+          // кошельки для оплаты отключения
+          GM_xmlhttpRequest({
+            method: "GET",
+            url: BOT_API + "/api/wallets?where=ad_removal",
+            timeout: 8000,
+            onload(rr) {
+              try {
+                const dd = JSON.parse(rr.responseText || "null");
+                adRemovalWallets = (dd && dd.wallets) || [];
+              } catch {
+                adRemovalWallets = [];
+              }
+            },
+          });
+        } catch {
+          overlay.querySelector('[data-donate="ads"]').innerHTML =
+            `<div class="dh-muted" style="font-size:11px">${t("donate.loadFail")}</div>`;
+        }
+      },
+      onerror() {
+        overlay.querySelector('[data-donate="ads"]').innerHTML =
+          `<div class="dh-muted" style="font-size:11px">${t("donate.loadFail")}</div>`;
+      },
+    });
+  }
+
   function showTagEditor(user) {
     if (!shadow) return;
     const theme = DATA.settings.theme || "win95";
@@ -13388,6 +13595,12 @@ function savePage() {
       els.licenseLink.addEventListener("click", (e) => {
         e.preventDefault();
         showLicense();
+      });
+    }
+    if (els.donateLink) {
+      els.donateLink.addEventListener("click", (e) => {
+        e.preventDefault();
+        showDonateModal();
       });
     }
 
