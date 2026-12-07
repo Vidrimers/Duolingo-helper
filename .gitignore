@@ -12,3 +12,4 @@ tasks.md
 *.db
 *.db-shm
 *.db-wal
+bot/public/ads/

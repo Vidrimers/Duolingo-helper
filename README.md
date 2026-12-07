@@ -6,7 +6,7 @@
 
 A userscript for Tampermonkey — an extension for Duolingo with follow-back checking, user tagging and tools for managing friends. A themed window (10 themes), badges on profiles, custom tags.
 
-> Version: 2026.12.2 | Works on `*.duolingo.com`
+> Version: 2026.12.3 | Works on `*.duolingo.com`
 
 ---
 
@@ -32,6 +32,7 @@ A userscript for Tampermonkey — an extension for Duolingo with follow-back che
   - [Streak](#streak)
   - [League](#league)
   - [Accounts](#accounts)
+  - [Ads and support](#ads-and-support)
   - [Telegram bot](#telegram-bot)
 - [Data storage](#data-storage)
 
@@ -315,6 +316,15 @@ The input is the number of days (1–365).
 | Account dashboard | Stats: streak, XP, update date, deletion |
 | Privacy: hide profile | Managing Duolingo privacy settings |
 | Telegram linking | The "Link Telegram" button (on the active profile) → deep link into the bot |
+
+### Ads and support
+
+| Feature | Description |
+|---|---|
+| Ad bar | A low banner at the bottom of the browser: square image, title, description in the UI language, a link button. Content is loaded from the server — no script update needed to change the ad |
+| Hide for a day | "✕ hide for a day" hides all ads for 24 hours |
+| Support the project | The footer link opens a modal with wallets: click an address to copy it, a QR code is shown next to it |
+| Turn off ads | In the same modal: prices by currency, a payment code to put in the transfer comment |
 
 ### Telegram bot
 
