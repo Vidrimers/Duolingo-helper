@@ -15,6 +15,7 @@ import {
   onAdSnoozed,
   removeAdsFor,
   confirmAdRemoval,
+  isAdRemoved,
 } from "./ads.js";
 import {
   onPaymentDetected,
@@ -2848,6 +2849,12 @@ const httpServer = createServer((req, res) => {
           res.end(JSON.stringify({ error: "banned" }));
           return;
         }
+        // облачные сохранения — после поддержки проекта (тот же донат, что гасит рекламу)
+        if (!isAdRemoved(duolingoUserId)) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "need_support" }));
+          return;
+        }
         // один бэкап на пользователя: старый перезаписывается
         const enc = encryptJWT(JSON.stringify(data));
         db.prepare("DELETE FROM backups WHERE duolingo_user_id = ?").run(String(duolingoUserId));
@@ -2887,6 +2894,11 @@ const httpServer = createServer((req, res) => {
       res.end(JSON.stringify({ error: "banned" }));
       return;
     }
+    if (!isAdRemoved(duoId)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "need_support" }));
+      return;
+    }
     const info = db.prepare("DELETE FROM backups WHERE duolingo_user_id = ?").run(String(duoId));
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, deleted: info.changes > 0 }));
@@ -2917,6 +2929,11 @@ const httpServer = createServer((req, res) => {
     if (isDuoBanned(duoId)) {
       res.writeHead(403, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "banned" }));
+      return;
+    }
+    if (!isAdRemoved(duoId)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "need_support" }));
       return;
     }
     const row = db.prepare("SELECT data, created_at FROM backups WHERE duolingo_user_id = ?").get(String(duoId));

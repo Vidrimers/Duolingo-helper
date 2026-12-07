@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.3
+// @version      2026.12.4
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -617,6 +617,10 @@ const BUILD_KIND = "github";
       "cloud.deleted": "✓ Бэкап удалён",
       "cloud.deleteError": "Ошибка удаления: {e}",
       "cloud.serverDown": "сервер недоступен",
+      "cloud.needSupportTitle": "Нужна поддержка проекта",
+      "cloud.needSupportText": "Облачные сохранения доступны после доната — того же, что отключает рекламу. Откройте «Отключить рекламу», чтобы увидеть сумму и сделать перевод.",
+      "cloud.needSupportOpen": "Отключить рекламу",
+      "cloud.needSupportStatus": "Доступно после поддержки проекта",
       // окно, бейдж, футер
       "ui.badgeDefault": "Проверка…",
       "ui.badgeHint": "нажми, чтобы открыть панель",
@@ -1259,6 +1263,10 @@ const BUILD_KIND = "github";
       "cloud.deleted": "✓ Backup deleted",
       "cloud.deleteError": "Delete failed: {e}",
       "cloud.serverDown": "server unavailable",
+      "cloud.needSupportTitle": "Project support required",
+      "cloud.needSupportText": "Cloud saves are available after a donation — the same one that turns off ads. Open “Turn off ads” to see the amount and make a transfer.",
+      "cloud.needSupportOpen": "Turn off ads",
+      "cloud.needSupportStatus": "Available after supporting the project",
       // window, badge, footer
       "ui.badgeDefault": "Checking…",
       "ui.badgeHint": "click to open the panel",
@@ -12308,7 +12316,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.3";
+    "2026.12.4";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";
@@ -13789,6 +13797,23 @@ function savePage() {
       BOT_API + "/api/backup?duolingoUserId=" + encodeURIComponent(myId) + "&meta=1",
       { method: "GET", headers: { authorization: "Bearer " + (getToken() || "") } }
     );
+    // ещё не поддержал проект — кнопки оставляем кликабельными, клик откроет пояснение
+    if (meta && (meta.needSupport || meta.error === "need_support")) {
+      saveBtn.disabled = false;
+      saveBtn.title = t("cloud.needSupportTitle");
+      if (loadBtn) {
+        loadBtn.style.display = "";
+        loadBtn.disabled = false;
+        loadBtn.title = t("cloud.needSupportTitle");
+      }
+      if (delBtn) {
+        delBtn.style.display = "";
+        delBtn.disabled = false;
+        delBtn.title = t("cloud.needSupportTitle");
+      }
+      if (status) status.textContent = t("cloud.needSupportStatus");
+      return;
+    }
     const has = !!(meta && meta.hasBackup);
     // пока бэкапа нет — «Восстановить»/«Удалить» прячем: операциям нечего делать
     if (loadBtn) {
@@ -13808,11 +13833,53 @@ function savePage() {
     }
   }
 
+  /** Модалка «нужен донат» — открывает модалку отключения рекламы. */
+  function showCloudPaywall() {
+    if (!shadow) return;
+    const theme = DATA.settings.theme || "win95";
+    const overlay = document.createElement("div");
+    overlay.className = "dh-confirm-overlay dh-theme-" + theme;
+    overlay.innerHTML = `
+      <div class="dh-confirm-box" style="width:380px">
+        <div class="dh-confirm-title">${t("cloud.needSupportTitle")}</div>
+        <div class="dh-confirm-body" style="line-height:1.5">${t("cloud.needSupportText")}</div>
+        <div class="dh-confirm-actions">
+          <button class="dh-btn" data-cp="close">${t("ui.close")}</button>
+          <button class="dh-btn dh-btn-primary" data-cp="open">${t("cloud.needSupportOpen")}</button>
+        </div>
+      </div>`;
+    shadow.appendChild(overlay);
+    const close = () => overlay.remove();
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+    overlay.querySelector('[data-cp="close"]').addEventListener("click", close);
+    overlay.querySelector('[data-cp="open"]').addEventListener("click", () => {
+      close();
+      showDonateModal();
+    });
+  }
+
+  /** true, если донат уже был; иначе показывает paywall и false. */
+  async function ensureCloudSupport() {
+    const myId = getMyId();
+    const jwt = getToken();
+    if (!myId || !jwt) return false;
+    const res = await cloudRequest(
+      BOT_API + "/api/backup?duolingoUserId=" + encodeURIComponent(myId) + "&meta=1",
+      { method: "GET", headers: { authorization: "Bearer " + jwt } },
+    );
+    if (res && (res.needSupport || res.error === "need_support")) {
+      showCloudPaywall();
+      return false;
+    }
+    return true;
+  }
+
   /** Сохраняет все аккаунты в облако (тот же формат, что и экспорт). */
   async function cloudSave() {
     const myId = getMyId();
     const jwt = getToken();
     if (!myId || !jwt) { showToast(t("cloud.needTg"), true); return; }
+    if (!(await ensureCloudSupport())) return;
     // показываем предупреждение о перезаписи только если бэкап уже есть
     const meta = await cloudRequest(
       BOT_API + "/api/backup?duolingoUserId=" + encodeURIComponent(myId) + "&meta=1",
@@ -13852,6 +13919,7 @@ function savePage() {
     const myId = getMyId();
     const jwt = getToken();
     if (!myId || !jwt) { showToast(t("cloud.needTg"), true); return; }
+    if (!(await ensureCloudSupport())) return;
     const res = await cloudRequest(
       BOT_API + "/api/backup?duolingoUserId=" + encodeURIComponent(myId),
       { method: "GET", headers: { authorization: "Bearer " + jwt } }
@@ -13878,6 +13946,7 @@ function savePage() {
     const myId = getMyId();
     const jwt = getToken();
     if (!myId || !jwt) { showToast(t("cloud.needTg"), true); return; }
+    if (!(await ensureCloudSupport())) return;
     const ok = await showConfirm(
       t("cloud.deleteConfirm"),
       t("cloud.title"),
