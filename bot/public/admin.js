@@ -794,13 +794,37 @@ async function renderAdTargets(root) {
 
 async function renderAdPrices(root) {
   root.innerHTML = '<p class="muted">Загружаю цены…</p>';
-  const d = await api("/admin/api/ads/prices");
-  if (d.unauthorized) return show("login");
-  const prices = d.prices || [];
+  const [dp, dw] = await Promise.all([api("/admin/api/ads/prices"), api("/admin/api/wallets")]);
+  if (dp.unauthorized || dw.unauthorized) return show("login");
+  const prices = dp.prices || [];
+  // валюты — из кошельков (уникальные, в порядке списка)
+  const wallets = dw.wallets || [];
+  const seen = new Set();
+  const currencies = [];
+  for (const w of wallets) {
+    const c = String(w.currency || "").toUpperCase();
+    if (c && !seen.has(c)) {
+      seen.add(c);
+      currencies.push(c);
+    }
+  }
+  // цены, оставшиеся без кошелька, тоже показываем (чтобы не потерять)
+  for (const p of prices) {
+    if (!seen.has(p.currency)) {
+      seen.add(p.currency);
+      currencies.push(p.currency);
+    }
+  }
+  const priceOf = (c) => {
+    const p = prices.find((x) => x.currency === c);
+    return p ? p.amount : "";
+  };
   root.innerHTML = `
-    <p class="muted">Цена отключения рекламы — по каждой валюте (из кошельков).</p>
+    <p class="muted">Цена отключения рекламы — по каждой валюте из кошельков.</p>
     <div class="row" style="gap:6px;margin-bottom:10px">
-      <input id="p-cur" placeholder="USDT / KAS / BTC…" style="width:110px">
+      <select id="p-cur" style="width:auto">
+        ${currencies.map((c) => `<option value="${esc(c)}">${esc(c)}${priceOf(c) !== "" ? " — " + priceOf(c) : ""}</option>`).join("") || '<option value="">—</option>'}
+      </select>
       <input id="p-amt" type="number" min="0" step="any" placeholder="Сумма" style="width:110px">
       <button id="p-set" class="primary">Задать</button>
     </div>
@@ -810,6 +834,12 @@ async function renderAdPrices(root) {
         ${prices.map((p) => `<tr><td><b>${esc(p.currency)}</b></td><td>${p.amount}</td></tr>`).join("") || '<tr><td colspan="2" class="muted">Цены не заданы.</td></tr>'}
       </tbody>
     </table>`;
+  const prefill = () => {
+    const c = $("#p-cur").value;
+    $("#p-amt").value = priceOf(c);
+  };
+  prefill();
+  $("#p-cur").addEventListener("change", prefill);
   $("#p-set").addEventListener("click", async () => {
     const currency = $("#p-cur").value.trim();
     const amount = Number($("#p-amt").value);
