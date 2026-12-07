@@ -13,22 +13,35 @@ import {
   requestAdRemoval,
   listPrices,
   onAdSnoozed,
+  removeAdsFor,
+  confirmAdRemoval,
 } from "./ads.js";
+import {
+  onPaymentDetected,
+  onDonationConfirmed,
+  detectIncoming,
+  confirmDonation,
+  rejectDonation,
+  getDonation,
+} from "./donations.js";
 
 const bot = new Bot(config.tgBotToken);
 initAdmin(bot, { getAllBalances, wipeUserData });
 // разово переносим кошельки из .env в БД, если там ещё пусто
 ensureWalletsSeeded(config);
+
+function duoName(duolingoUserId) {
+  try {
+    const r = db.prepare("SELECT username FROM script_installs WHERE duolingo_user_id = ?").get(String(duolingoUserId));
+    return (r && r.username) || String(duolingoUserId);
+  } catch {
+    return String(duolingoUserId);
+  }
+}
+
 // пользователь скрыл рекламу на сутки — админу
 onAdSnoozed(({ duolingoUserId }) => {
-  const uname = (() => {
-    try {
-      const r = db.prepare("SELECT username FROM script_installs WHERE duolingo_user_id = ?").get(String(duolingoUserId));
-      return (r && r.username) || String(duolingoUserId);
-    } catch {
-      return String(duolingoUserId);
-    }
-  })();
+  const uname = duoName(duolingoUserId);
   bot.api.sendMessage(config.adminTgId,
     `😴 <b>Скрыта реклама на сутки</b>\n\n` +
     `👤 <b>${uname}</b>\n` +
@@ -37,6 +50,87 @@ onAdSnoozed(({ duolingoUserId }) => {
     { parse_mode: "HTML" }
   ).catch(() => {});
 });
+
+// пришёл платёж (детект по балансу) — админ подтверждает
+onPaymentDetected((d) => {
+  const uname = d.duolingoUserId ? duoName(d.duolingoUserId) : "—";
+  // есть заявка на отключение с той же валютой — похоже на оплату отключения
+  let pendingReq = null;
+  try {
+    pendingReq = db.prepare(
+      "SELECT id, duolingo_user_id, amount FROM ad_removal_requests WHERE status = 'pending' AND currency = ? ORDER BY id DESC LIMIT 1"
+    ).get(String(d.currency || "").toUpperCase()) || null;
+  } catch {}
+  const isAdRemoval = !!pendingReq;
+  if (isAdRemoval && pendingReq.duolingo_user_id && !d.duolingoUserId) {
+    // привязываем платёж к пользователю из заявки — иначе confirm не знает, кому гасить рекламу
+    try {
+      db.prepare("UPDATE donations SET duolingo_user_id = ? WHERE id = ?").run(String(pendingReq.duolingo_user_id), d.id);
+      d.duolingoUserId = String(pendingReq.duolingo_user_id);
+    } catch {}
+  }
+  const title = isAdRemoval
+    ? "💸 <b>Пришёл платёж — похоже на отключение рекламы</b>"
+    : "💸 <b>Пришёл платёж</b>";
+  const extra = isAdRemoval
+    ? `👤 Заявка: <b>${duoName(pendingReq.duolingo_user_id)}</b>\n🆔 <code>${pendingReq.duolingo_user_id}</code>\n`
+    : (d.duolingoUserId ? `👤 <b>${uname}</b>\n🆔 <code>${d.duolingoUserId}</code>\n` : "");
+  bot.api.sendMessage(config.adminTgId,
+    title + "\n\n" +
+    `💰 <b>${d.amount} ${d.currency}</b>\n` +
+    (d.walletAddress ? `🏦 <code>${d.walletAddress}</code>\n` : "") +
+    extra +
+    `📅 ${new Date().toLocaleString("ru")}`,
+    {
+      parse_mode: "HTML",
+      reply_markup: {
+        inline_keyboard: isAdRemoval
+          ? [
+              [{ text: "✅ Откл. рекламы", callback_data: "don_ad_" + d.id }],
+              [{ text: "✅ Только донат", callback_data: "don_ok_" + d.id }],
+              [{ text: "✖ Отклонить", callback_data: "don_rej_" + d.id }],
+            ]
+          : [
+              [{ text: "✅ Подтвердить", callback_data: "don_ok_" + d.id }],
+              [{ text: "✖ Отклонить", callback_data: "don_rej_" + d.id }],
+            ],
+      },
+    }
+  ).catch(() => {});
+});
+
+// админ подтвердил — применяем следствия
+onDonationConfirmed((d) => {
+  if (d && d.kind === "ad-removal" && d.duolingoUserId) {
+    try {
+      removeAdsFor(d.duolingoUserId);
+      confirmAdRemovalRequestFor(d.duolingoUserId, d.currency);
+    } catch {}
+  }
+});
+
+function confirmAdRemovalRequestFor(duolingoUserId, currency) {
+  try {
+    const r = db.prepare(
+      "SELECT id FROM ad_removal_requests WHERE status = 'pending' AND duolingo_user_id = ? AND currency = ? ORDER BY id DESC LIMIT 1"
+    ).get(String(duolingoUserId), String(currency || "").toUpperCase());
+    if (r) confirmAdRemoval(r.id);
+  } catch {}
+}
+
+/** Заявка на отключение из скрипта — админу (код платежа в note). */
+function notifyAdRemovalRequest({ duolingoUserId, currency, amount, note }) {
+  const uname = duoName(duolingoUserId);
+  bot.api.sendMessage(config.adminTgId,
+    "🧾 <b>Заявка на отключение рекламы</b>\n\n" +
+    `👤 <b>${uname}</b>\n` +
+    `🆔 <code>${duolingoUserId}</code>\n` +
+    `💰 <b>${amount} ${currency}</b>\n` +
+    (note ? `🔑 Код: <code>${note}</code>\n` : "") +
+    `📅 ${new Date().toLocaleString("ru")}`,
+    { parse_mode: "HTML" }
+  ).catch(() => {});
+}
 
 // язык ответа: "en" только если скрипт прислал "en", иначе "ru" (старые пользователи не переключаются)
 function langOf(tgId) {
@@ -1391,6 +1485,55 @@ bot.on("callback_query", async (ctx) => {
     await ctx.answerCallbackQuery("🚫 Забанен (тг + профиль)");
     await ctx.editMessageReplyMarkup({
       inline_keyboard: [[{ text: "🚫 Забанен", callback_data: "noop" }]],
+    }).catch(() => {});
+    return;
+  }
+
+  // === ДОНАТЫ / ОПЛАТА ОТКЛЮЧЕНИЯ РЕКЛАМЫ ===
+  if (data.startsWith("don_ok_") || data.startsWith("don_ad_") || data.startsWith("don_rej_")) {
+    if (ctx.from.id !== config.adminTgId) { await ctx.answerCallbackQuery("⛔ Нет доступа"); return; }
+    const action = data.startsWith("don_ok_") ? "ok" : data.startsWith("don_ad_") ? "ad" : "rej";
+    const did = Number(data.replace(/^don_(ok|ad|rej)_/, ""));
+    const d = getDonation(did);
+    if (!d) { await ctx.answerCallbackQuery("Донат не найден"); return; }
+    if (d.status !== "pending") { await ctx.answerCallbackQuery("Уже обработан"); return; }
+    if (action === "rej") {
+      rejectDonation(did);
+      await ctx.answerCallbackQuery("✖ Отклонён");
+      await ctx.editMessageReplyMarkup({
+        inline_keyboard: [[{ text: "✖ Отклонён", callback_data: "noop" }]],
+      }).catch(() => {});
+      return;
+    }
+    if (action === "ad") {
+      // подтверждаем донат как оплату отключения рекламы
+      db.prepare("UPDATE donations SET kind = 'ad-removal' WHERE id = ?").run(did);
+      // кому гасить рекламу: из доната или из ближайшей заявки
+      let uid = d.duolingoUserId || "";
+      if (!uid) {
+        try {
+          const req = db.prepare(
+            "SELECT duolingo_user_id FROM ad_removal_requests WHERE status = 'pending' AND currency = ? ORDER BY id DESC LIMIT 1"
+          ).get(String(d.currency || "").toUpperCase());
+          uid = req ? String(req.duolingo_user_id || "") : "";
+        } catch {}
+      }
+      if (uid) {
+        try { db.prepare("UPDATE donations SET duolingo_user_id = ? WHERE id = ?").run(uid, did); } catch {}
+      }
+      confirmDonation(did);
+      if (uid) removeAdsFor(uid);
+      confirmAdRemovalRequestFor(uid, d.currency);
+      await ctx.answerCallbackQuery("✅ Реклама отключена");
+      await ctx.editMessageReplyMarkup({
+        inline_keyboard: [[{ text: "✅ Реклама отключена", callback_data: "noop" }]],
+      }).catch(() => {});
+      return;
+    }
+    confirmDonation(did);
+    await ctx.answerCallbackQuery("✅ Подтверждён");
+    await ctx.editMessageReplyMarkup({
+      inline_keyboard: [[{ text: "✅ Подтверждён", callback_data: "noop" }]],
     }).catch(() => {});
     return;
   }
@@ -3099,6 +3242,9 @@ const httpServer = createServer((req, res) => {
           res.end(JSON.stringify({ error: "failed" }));
           return;
         }
+        try {
+          notifyAdRemovalRequest({ duolingoUserId, currency, amount, note: note || "" });
+        } catch {}
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, id }));
       } catch (e) {
@@ -3595,6 +3741,15 @@ checkWeeklyDigest();
 setInterval(checkWeeklyDigest, 30 * 60 * 1000);
 checkScriptUpdates();
 setInterval(checkScriptUpdates, 6 * 60 * 60 * 1000);
+
+// детект входящих платежей по кошелькам (донат / отключение рекламы)
+async function runPaymentDetect() {
+  try {
+    await detectIncoming();
+  } catch {}
+}
+runPaymentDetect();
+setInterval(runPaymentDetect, 10 * 60 * 1000);
 
 // бэкфилл: существующие пользователи → script_installs
 try {
