@@ -16,6 +16,14 @@ import { fileURLToPath } from "node:url";
 import db from "./db.js";
 import { config } from "./config.js";
 import { t, userLang } from "./i18n.js";
+import {
+  listWallets,
+  addWallet,
+  updateWallet,
+  deleteWallet,
+  moveWallet,
+  reorderWallets,
+} from "./wallets.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "public");
@@ -702,6 +710,71 @@ async function handleApi(req, res, url) {
     } catch {
       json(res, 500, { error: "balances_failed" });
     }
+    return;
+  }
+
+  // ── кошельки: CRUD, порядок ↑↓/drag, галочки показа ──
+  if (req.method === "GET" && url.pathname === "/admin/api/wallets") {
+    json(res, 200, { wallets: listWallets() });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/wallets/add") {
+    const body = await readBody(req);
+    if (!body || !body.currency || !body.address) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const id = addWallet({ currency: body.currency, address: body.address, label: body.label || "" });
+    if (!id) {
+      json(res, 500, { error: "failed" });
+      return;
+    }
+    json(res, 200, { ok: true, id });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/wallets/update") {
+    const body = await readBody(req);
+    if (!body || body.id == null) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const ok = updateWallet(body.id, body);
+    json(res, ok ? 200 : 404, ok ? { ok: true } : { error: "not_found" });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/wallets/delete") {
+    const body = await readBody(req);
+    if (!body || body.id == null) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const ok = deleteWallet(body.id);
+    json(res, ok ? 200 : 404, ok ? { ok: true } : { error: "not_found" });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/wallets/move") {
+    const body = await readBody(req);
+    if (!body || body.id == null || !["up", "down"].includes(body.dir)) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const ok = moveWallet(body.id, body.dir);
+    json(res, ok ? 200 : 400, ok ? { ok: true } : { error: "cannot_move" });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/wallets/reorder") {
+    const body = await readBody(req);
+    if (!body || !Array.isArray(body.ids)) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const ok = reorderWallets(body.ids);
+    json(res, ok ? 200 : 500, ok ? { ok: true } : { error: "failed" });
     return;
   }
 

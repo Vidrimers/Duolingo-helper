@@ -50,6 +50,7 @@ function render() {
   if (state.sec === "bans") return renderBans();
   if (state.sec === "bugs") return renderBugs();
   if (state.sec === "balance") return renderBalances();
+  if (state.sec === "wallets") return renderWallets();
   if (state.sec === "cleanup") return renderCleanup();
   content().innerHTML = '<p class="muted">Раздел «Логи» — в разработке (как и в тг-панели).</p>';
 }
@@ -455,6 +456,162 @@ async function renderBalances() {
   c.innerHTML = rows.length
     ? `<table class="grid"><tbody>${rows.map(([n, v]) => `<tr><td>${n}</td><td><b>${v}</b></td></tr>`).join("")}</tbody></table>`
     : '<p class="muted">Кошельки не настроены.</p>';
+}
+
+// ─────────────────────── кошельки ───────────────────────
+
+function walletRowHtml(w, i, total) {
+  return `<tr data-id="${w.id}" draggable="true" class="wallet-row">
+    <td class="c-act">
+      <button class="mini" data-wact="up" data-id="${w.id}" title="Выше" ${i === 0 ? "disabled" : ""}>↑</button>
+      <button class="mini" data-wact="down" data-id="${w.id}" title="Ниже" ${i === total - 1 ? "disabled" : ""}>↓</button>
+    </td>
+    <td class="c-user">
+      <b>${esc(w.currency)}</b>
+      <div class="sub mono" title="${esc(w.address)}">${esc(w.address)}</div>
+    </td>
+    <td>${esc(w.label) || '<span class="muted">—</span>'}</td>
+    <td class="c-act"><label class="row tight" title="Показывать в Telegram"><input type="checkbox" data-wact="showTg" data-id="${w.id}" ${w.showTg ? "checked" : ""}></label></td>
+    <td class="c-act"><label class="row tight" title="Показывать в скрипте"><input type="checkbox" data-wact="showScript" data-id="${w.id}" ${w.showScript ? "checked" : ""}></label></td>
+    <td class="c-act"><label class="row tight" title="Показывать при оплате отключения рекламы"><input type="checkbox" data-wact="showAdRemoval" data-id="${w.id}" ${w.showAdRemoval ? "checked" : ""}></label></td>
+    <td class="c-act">
+      <button class="mini" data-wact="edit" data-id="${w.id}" title="Редактировать">✏️</button>
+      <button class="mini" data-wact="delete" data-id="${w.id}" title="Удалить">🗑</button>
+    </td>
+  </tr>`;
+}
+
+async function renderWallets() {
+  const c = content();
+  c.innerHTML = '<p class="muted">Загружаю кошельки…</p>';
+  const d = await api("/admin/api/wallets");
+  if (d.unauthorized) return show("login");
+  if (d.error) {
+    c.innerHTML = '<p class="msg error">Не удалось загрузить кошельки.</p>';
+    return;
+  }
+  const list = d.wallets || [];
+  c.innerHTML = `
+    <div class="wallets-head">
+      <h3 class="sec-h">Кошельки</h3>
+      <button id="w-add" class="primary">+ Добавить</button>
+    </div>
+    <p class="muted">Порядок: перетащите строку или кнопками ↑↓. Галочки — где показывать каждый кошелёк.</p>
+    <table class="grid wallets-table">
+      <thead><tr>
+        <th title="Порядок">↕</th>
+        <th>Валюта / адрес</th>
+        <th>Подпись</th>
+        <th title="Telegram">Тг</th>
+        <th title="Скрипт">Скрипт</th>
+        <th title="Оплата отключения рекламы">Оплата</th>
+        <th></th>
+      </tr></thead>
+      <tbody id="w-body">
+        ${list.map((w, i) => walletRowHtml(w, i, list.length)).join("") || '<tr><td colspan="7" class="muted">Кошельков нет — добавьте первый.</td></tr>'}
+      </tbody>
+    </table>`;
+
+  $("#w-add").addEventListener("click", () => openWalletEdit(null, list));
+
+  const body = $("#w-body");
+  let dragId = null;
+  body.addEventListener("dragstart", (e) => {
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr) return;
+    dragId = Number(tr.dataset.id);
+    tr.classList.add("dragging");
+  });
+  body.addEventListener("dragend", (e) => {
+    const tr = e.target.closest("tr[data-id]");
+    if (tr) tr.classList.remove("dragging");
+    dragId = null;
+  });
+  body.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    const tr = e.target.closest("tr[data-id]");
+    if (tr) tr.classList.add("drag-over");
+  });
+  body.addEventListener("dragleave", (e) => {
+    const tr = e.target.closest("tr[data-id]");
+    if (tr) tr.classList.remove("drag-over");
+  });
+  body.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    const tr = e.target.closest("tr[data-id]");
+    if (!tr || dragId == null) return;
+    tr.classList.remove("drag-over");
+    const targetId = Number(tr.dataset.id);
+    if (targetId === dragId) return;
+    const ids = list.map((w) => w.id);
+    const from = ids.indexOf(dragId);
+    const to = ids.indexOf(targetId);
+    if (from < 0 || to < 0) return;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    await api("/admin/api/wallets/reorder", { method: "POST", body: JSON.stringify({ ids }) });
+    renderWallets();
+  });
+
+  body.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-wact]");
+    if (!b || b.tagName === "INPUT") return;
+    const act = b.dataset.wact;
+    const id = Number(b.dataset.id);
+    if (act === "up" || act === "down") {
+      await api("/admin/api/wallets/move", { method: "POST", body: JSON.stringify({ id, dir: act }) });
+      renderWallets();
+    } else if (act === "edit") {
+      openWalletEdit(list.find((w) => w.id === id), list);
+    } else if (act === "delete") {
+      if (!confirm("Удалить кошелёк?")) return;
+      await api("/admin/api/wallets/delete", { method: "POST", body: JSON.stringify({ id }) });
+      renderWallets();
+    }
+  });
+
+  body.addEventListener("change", async (e) => {
+    const b = e.target.closest("input[data-wact]");
+    if (!b) return;
+    const id = Number(b.dataset.id);
+    const patch = {};
+    patch[b.dataset.wact] = b.checked;
+    await api("/admin/api/wallets/update", { method: "POST", body: JSON.stringify({ id, ...patch }) });
+  });
+}
+
+function openWalletEdit(w, list) {
+  const isNew = !w;
+  const ov = modal(`
+    <h2>${isNew ? "Новый кошелёк" : "Кошелёк"}</h2>
+    <label>Валюта<input id="w-currency" value="${esc(w ? w.currency : "")}" placeholder="USDT / BTC / KAS…"></label>
+    <label>Адрес<input id="w-address" class="mono" value="${esc(w ? w.address : "")}" spellcheck="false"></label>
+    <label>Подпись<input id="w-label" value="${esc(w ? w.label : "")}" placeholder="Например: USDT (TRC-20)"></label>
+    <div class="modal-act">
+      <button id="w-cancel">Отмена</button>
+      <button id="w-save" class="primary">${isNew ? "Добавить" : "Сохранить"}</button>
+    </div>
+    <div id="w-msg" class="msg"></div>`);
+  $("#w-cancel").addEventListener("click", () => ov.remove());
+  $("#w-save").addEventListener("click", async () => {
+    const currency = $("#w-currency").value.trim();
+    const address = $("#w-address").value.trim();
+    const label = $("#w-label").value.trim();
+    if (!currency || !address) {
+      $("#w-msg").textContent = "Валюта и адрес обязательны.";
+      $("#w-msg").className = "msg error";
+      return;
+    }
+    const r = isNew
+      ? await api("/admin/api/wallets/add", { method: "POST", body: JSON.stringify({ currency, address, label }) })
+      : await api("/admin/api/wallets/update", { method: "POST", body: JSON.stringify({ id: w.id, currency, address, label }) });
+    if (r.ok) {
+      ov.remove();
+      renderWallets();
+    } else {
+      $("#w-msg").textContent = "Не удалось сохранить: " + (r.error || "ошибка");
+      $("#w-msg").className = "msg error";
+    }
+  });
 }
 
 // ─────────────────────── очистка данных ───────────────────────

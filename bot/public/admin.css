@@ -150,6 +150,22 @@ button:disabled { opacity: .55; cursor: default; }
 .mark.sus { color: #c98a1b; }
 .mark.ban { color: #b3402f; }
 
+/* ─── кошельки ─── */
+.wallets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.wallets-table .row.tight {
+  margin: 0;
+  justify-content: center;
+}
+.wallet-row { cursor: grab; }
+.wallet-row.dragging { opacity: 0.45; }
+.wallet-row.drag-over td { background: #e8f1fb; }
+
 /* забаненные — красным во всех местах */
 .banned { color: #b3402f !important; }
 
