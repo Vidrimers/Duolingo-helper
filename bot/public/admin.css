@@ -166,6 +166,71 @@ button:disabled { opacity: .55; cursor: default; }
 .wallet-row.dragging { opacity: 0.45; }
 .wallet-row.drag-over td { background: #e8f1fb; }
 
+/* ─── реклама ─── */
+.ads-tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.ads-tabs .tab {
+  padding: 5px 10px;
+  border: 1px solid #c9d1d9;
+  background: #fff;
+  cursor: pointer;
+}
+.ads-tabs .tab.active {
+  background: #1b5e9e;
+  color: #fff;
+  border-color: #1b5e9e;
+}
+.ad-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+.ad-card {
+  border: 1px solid #d6dee6;
+  border-radius: 6px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: #fff;
+}
+.ad-img {
+  width: 100%;
+  aspect-ratio: 1;
+  max-height: 160px;
+  background: #f0f3f6;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.ad-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.ad-meta { flex: 1; }
+.target-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 420px;
+}
+.target-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid #e3e8ed;
+  border-radius: 4px;
+}
+
 /* забаненные — красным во всех местах */
 .banned { color: #b3402f !important; }
 

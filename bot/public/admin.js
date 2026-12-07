@@ -3,7 +3,7 @@
 "use strict";
 
 const $ = (sel) => document.querySelector(sel);
-const state = { sec: "users", tab: "all", page: 1, q: "", bugStatus: "received", sort: {} };
+const state = { sec: "users", tab: "all", page: 1, q: "", bugStatus: "received", sort: {}, adsTab: "creatives" };
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -51,6 +51,7 @@ function render() {
   if (state.sec === "bugs") return renderBugs();
   if (state.sec === "balance") return renderBalances();
   if (state.sec === "wallets") return renderWallets();
+  if (state.sec === "ads") return renderAds();
   if (state.sec === "cleanup") return renderCleanup();
   content().innerHTML = '<p class="muted">Раздел «Логи» — в разработке (как и в тг-панели).</p>';
 }
@@ -612,6 +613,311 @@ function openWalletEdit(w, list) {
       $("#w-msg").className = "msg error";
     }
   });
+}
+
+// ─────────────────────── реклама ───────────────────────
+
+const ADS_TABS = [
+  ["creatives", "Креативы"],
+  ["targets", "Таргетинг"],
+  ["prices", "Цены"],
+  ["requests", "Заявки"],
+  ["donations", "Донаты"],
+];
+
+async function renderAds() {
+  const c = content();
+  const tabs = ADS_TABS.map(([k, label]) => `<button class="tab ${state.adsTab === k ? "active" : ""}" data-ads-tab="${k}">${label}</button>`).join("");
+  c.innerHTML = `<h3 class="sec-h">Реклама</h3><nav class="ads-tabs">${tabs}</nav><div id="ads-body"><p class="muted">Загрузка…</p></div>`;
+  c.querySelectorAll("[data-ads-tab]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.adsTab = b.dataset.adsTab;
+      renderAds();
+    }),
+  );
+  const body = $("#ads-body");
+  if (state.adsTab === "creatives") return renderAdCreatives(body);
+  if (state.adsTab === "targets") return renderAdTargets(body);
+  if (state.adsTab === "prices") return renderAdPrices(body);
+  if (state.adsTab === "requests") return renderAdRequests(body);
+  return renderDonations(body);
+}
+
+async function renderAdCreatives(root) {
+  root.innerHTML = '<p class="muted">Загружаю креативы…</p>';
+  const d = await api("/admin/api/ads/creatives");
+  if (d.unauthorized) return show("login");
+  const list = d.creatives || [];
+  root.innerHTML = `
+    <div class="wallets-head">
+      <p class="muted">Квадратная картинка, название, описание RU/EN, ссылка. Срок: старт + N дней.</p>
+      <button id="ad-add" class="primary">+ Креатив</button>
+    </div>
+    <div class="ad-grid">
+      ${list.map((c) => `
+        <div class="ad-card" data-id="${c.id}">
+          <div class="ad-img">${c.imageDataUrl ? `<img src="${c.imageDataUrl}" alt="">` : "<span class='muted'>нет картинки</span>"}</div>
+          <div class="ad-meta">
+            <b>${esc(c.title)}</b>
+            <div class="sub">${esc(c.descRu) || "—"}</div>
+            <div class="sub">${esc(c.descEn) || "—"}</div>
+            <div class="sub mono">${esc(c.link) || "—"}</div>
+            <div class="sub">${c.active ? "🟢" : "⚪"} ${esc(c.startDate)} + ${c.days} дн.</div>
+          </div>
+          <div class="c-act">
+            <button class="mini" data-adact="edit" data-id="${c.id}" title="Редактировать">✏️</button>
+            <button class="mini" data-adact="toggle" data-id="${c.id}" title="${c.active ? "Выключить" : "Включить"}">${c.active ? "⏸" : "▶"}</button>
+            <button class="mini" data-adact="delete" data-id="${c.id}" title="Удалить">🗑</button>
+          </div>
+        </div>`).join("") || '<p class="muted">Креативов нет.</p>'}
+    </div>`;
+  $("#ad-add").addEventListener("click", () => openCreativeEdit(null));
+  root.querySelectorAll("[data-adact]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const id = Number(b.dataset.id);
+      const act = b.dataset.adact;
+      const item = list.find((x) => x.id === id);
+      if (act === "edit") return openCreativeEdit(item);
+      if (act === "delete") {
+        if (!confirm("Удалить креатив?")) return;
+        await api("/admin/api/ads/creatives/delete", { method: "POST", body: JSON.stringify({ id }) });
+        return renderAdCreatives(root);
+      }
+      if (act === "toggle") {
+        await api("/admin/api/ads/creatives/update", { method: "POST", body: JSON.stringify({ id, active: !item.active }) });
+        return renderAdCreatives(root);
+      }
+    }),
+  );
+}
+
+function openCreativeEdit(c) {
+  const isNew = !c;
+  const ov = modal(`
+    <h2>${isNew ? "Новый креатив" : "Креатив"}</h2>
+    <label>Название<input id="a-title" value="${esc(c ? c.title : "")}"></label>
+    <label>Описание (RU)<textarea id="a-ru" rows="2">${esc(c ? c.descRu : "")}</textarea></label>
+    <label>Описание (EN)<textarea id="a-en" rows="2">${esc(c ? c.descEn : "")}</textarea></label>
+    <label>Ссылка<input id="a-link" value="${esc(c ? c.link : "")}" placeholder="https://…"></label>
+    <label>Текст кнопки<input id="a-link-label" value="${esc(c ? c.linkLabel : "")}" placeholder="Открыть"></label>
+    <label>Картинка (квадрат)<input id="a-img" type="file" accept="image/*"></label>
+    <div class="row">
+      <label>Старт<input id="a-start" type="date" value="${esc(c ? c.startDate : new Date().toISOString().slice(0, 10))}"></label>
+      <label>Дней<input id="a-days" type="number" min="1" value="${c ? c.days : 7}"></label>
+      <label class="row tight"><input id="a-active" type="checkbox" ${!c || c.active ? "checked" : ""}> Активен</label>
+    </div>
+    <div class="modal-act">
+      <button id="a-cancel">Отмена</button>
+      <button id="a-save" class="primary">${isNew ? "Создать" : "Сохранить"}</button>
+    </div>
+    <div id="a-msg" class="msg"></div>`);
+  $("#a-cancel").addEventListener("click", () => ov.remove());
+  $("#a-save").addEventListener("click", async () => {
+    const title = $("#a-title").value.trim();
+    if (!title) {
+      $("#a-msg").textContent = "Название обязательно.";
+      $("#a-msg").className = "msg error";
+      return;
+    }
+    let imageDataUrl;
+    const file = $("#a-img").files[0];
+    if (file) {
+      imageDataUrl = await new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(fr.result);
+        fr.onerror = reject;
+        fr.readAsDataURL(file);
+      });
+    }
+    const payload = {
+      title,
+      descRu: $("#a-ru").value.trim(),
+      descEn: $("#a-en").value.trim(),
+      link: $("#a-link").value.trim(),
+      linkLabel: $("#a-link-label").value.trim(),
+      startDate: $("#a-start").value,
+      days: Number($("#a-days").value) || 7,
+      active: $("#a-active").checked,
+      imageDataUrl,
+    };
+    const r = isNew
+      ? await api("/admin/api/ads/creatives", { method: "POST", body: JSON.stringify(payload) })
+      : await api("/admin/api/ads/creatives/update", { method: "POST", body: JSON.stringify({ id: c.id, ...payload }) });
+    if (r.ok) {
+      ov.remove();
+      renderAds();
+    } else {
+      $("#a-msg").textContent = "Не удалось сохранить: " + (r.error || "ошибка");
+      $("#a-msg").className = "msg error";
+    }
+  });
+}
+
+async function renderAdTargets(root) {
+  root.innerHTML = '<p class="muted">Загружаю таргетинг…</p>';
+  const d = await api("/admin/api/ads/targets");
+  if (d.unauthorized) return show("login");
+  const mode = d.mode || "all";
+  const targets = d.targets || [];
+  root.innerHTML = `
+    <p class="muted">Один общий список на всю рекламу. Режим: кому показывать.</p>
+    <div class="row" style="gap:12px;margin-bottom:10px">
+      <label class="row tight"><input type="radio" name="ad-mode" value="all" ${mode === "all" ? "checked" : ""}> Всем</label>
+      <label class="row tight"><input type="radio" name="ad-mode" value="include" ${mode === "include" ? "checked" : ""}> Только выбранным</label>
+      <label class="row tight"><input type="radio" name="ad-mode" value="exclude" ${mode === "exclude" ? "checked" : ""}> Всем, кроме выбранных</label>
+    </div>
+    <div class="row" style="gap:6px;margin-bottom:10px">
+      <input id="t-uid" placeholder="duolingo user id" class="mono" spellcheck="false">
+      <button id="t-add">Добавить</button>
+    </div>
+    <div class="target-list">
+      ${targets.map((t) => `<div class="target-row"><span class="mono">${esc(t.duolingoUserId)}</span><button class="mini" data-trm="${esc(t.duolingoUserId)}" title="Убрать">✕</button></div>`).join("") || '<p class="muted">Список пуст.</p>'}
+    </div>`;
+  root.querySelectorAll('input[name="ad-mode"]').forEach((r) =>
+    r.addEventListener("change", async () => {
+      await api("/admin/api/ads/targets", { method: "POST", body: JSON.stringify({ mode: r.value }) });
+    }),
+  );
+  $("#t-add").addEventListener("click", async () => {
+    const uid = $("#t-uid").value.trim();
+    if (!uid) return;
+    await api("/admin/api/ads/targets", { method: "POST", body: JSON.stringify({ op: "add", duolingoUserId: uid }) });
+    renderAdTargets(root);
+  });
+  root.querySelectorAll("[data-trm]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await api("/admin/api/ads/targets", { method: "POST", body: JSON.stringify({ op: "remove", duolingoUserId: b.dataset.trm }) });
+      renderAdTargets(root);
+    }),
+  );
+}
+
+async function renderAdPrices(root) {
+  root.innerHTML = '<p class="muted">Загружаю цены…</p>';
+  const d = await api("/admin/api/ads/prices");
+  if (d.unauthorized) return show("login");
+  const prices = d.prices || [];
+  root.innerHTML = `
+    <p class="muted">Цена отключения рекламы — по каждой валюте (из кошельков).</p>
+    <div class="row" style="gap:6px;margin-bottom:10px">
+      <input id="p-cur" placeholder="USDT / KAS / BTC…" style="width:110px">
+      <input id="p-amt" type="number" min="0" step="any" placeholder="Сумма" style="width:110px">
+      <button id="p-set" class="primary">Задать</button>
+    </div>
+    <table class="grid" style="max-width:420px">
+      <thead><tr><th>Валюта</th><th>Цена</th></tr></thead>
+      <tbody>
+        ${prices.map((p) => `<tr><td><b>${esc(p.currency)}</b></td><td>${p.amount}</td></tr>`).join("") || '<tr><td colspan="2" class="muted">Цены не заданы.</td></tr>'}
+      </tbody>
+    </table>`;
+  $("#p-set").addEventListener("click", async () => {
+    const currency = $("#p-cur").value.trim();
+    const amount = Number($("#p-amt").value);
+    if (!currency || !Number.isFinite(amount)) return;
+    await api("/admin/api/ads/prices", { method: "POST", body: JSON.stringify({ currency, amount }) });
+    renderAdPrices(root);
+  });
+}
+
+async function renderAdRequests(root) {
+  root.innerHTML = '<p class="muted">Загружаю заявки…</p>';
+  const d = await api("/admin/api/ads/requests");
+  if (d.unauthorized) return show("login");
+  const list = d.requests || [];
+  root.innerHTML = `
+    <p class="muted">Заявки на платное отключение рекламы. «Подтвердить» — реклама отключается.</p>
+    <table class="grid">
+      <thead><tr><th>#</th><th>Пользователь</th><th>Валюта</th><th>Сумма</th><th>Заметка</th><th>Статус</th><th>Дата</th><th></th></tr></thead>
+      <tbody>
+        ${list.map((r) => `<tr>
+          <td>${r.id}</td>
+          <td class="mono">${esc(r.duolingoUserId)}</td>
+          <td>${esc(r.currency)}</td>
+          <td>${r.amount}</td>
+          <td>${esc(r.note) || '<span class="muted">—</span>'}</td>
+          <td>${esc(r.status)}</td>
+          <td class="nowrap">${esc(fmtDate(r.createdAt))}</td>
+          <td class="c-act">
+            ${r.status === "pending" ? `
+              <button class="mini" data-arq="confirm" data-id="${r.id}" title="Подтвердить">✅</button>
+              <button class="mini" data-arq="reject" data-id="${r.id}" title="Отклонить">✖</button>` : ""}
+          </td>
+        </tr>`).join("") || '<tr><td colspan="8" class="muted">Заявок нет.</td></tr>'}
+      </tbody>
+    </table>`;
+  root.querySelectorAll("[data-arq]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await api("/admin/api/ads/requests/" + b.dataset.arq, { method: "POST", body: JSON.stringify({ id: Number(b.dataset.id) }) });
+      renderAdRequests(root);
+    }),
+  );
+}
+
+async function renderDonations(root) {
+  root.innerHTML = '<p class="muted">Загружаю донаты…</p>';
+  const d = await api("/admin/api/donations");
+  if (d.unauthorized) return show("login");
+  const list = d.rows || [];
+  root.innerHTML = `
+    <div class="wallets-head">
+      <p class="muted">Журнал донатов (с момента включения фичи).</p>
+      <button id="dn-add">+ Внести вручную</button>
+    </div>
+    <table class="grid">
+      <thead><tr><th>#</th><th>Тип</th><th>Пользователь</th><th>Сумма</th><th>Источник</th><th>Заметка</th><th>Статус</th><th>Дата</th><th></th></tr></thead>
+      <tbody>
+        ${list.map((r) => `<tr>
+          <td>${r.id}</td>
+          <td>${r.kind === "ad-removal" ? "откл. рекламы" : "донат"}</td>
+          <td class="mono">${esc(r.duolingoUserId) || '<span class="muted">—</span>'}</td>
+          <td>${r.amount} ${esc(r.currency)}</td>
+          <td>${esc(r.source)}</td>
+          <td>${esc(r.note) || '<span class="muted">—</span>'}</td>
+          <td>${esc(r.status)}</td>
+          <td class="nowrap">${esc(fmtDate(r.createdAt))}</td>
+          <td class="c-act">
+            ${r.status === "pending" ? `
+              <button class="mini" data-dn="confirm" data-id="${r.id}" title="Подтвердить">✅</button>
+              <button class="mini" data-dn="reject" data-id="${r.id}" title="Отклонить">✖</button>` : ""}
+          </td>
+        </tr>`).join("") || '<tr><td colspan="9" class="muted">Донатов пока нет.</td></tr>'}
+      </tbody>
+    </table>`;
+  $("#dn-add").addEventListener("click", () => {
+    const ov = modal(`
+      <h2>Донат вручную</h2>
+      <label>Тип<select id="dn-kind"><option value="donate">донат</option><option value="ad-removal">откл. рекламы</option></select></label>
+      <label>Валюта<input id="dn-cur" placeholder="USDT"></label>
+      <label>Сумма<input id="dn-amt" type="number" step="any"></label>
+      <label>Пользователь (duolingo id)<input id="dn-uid" class="mono"></label>
+      <label>Заметка<input id="dn-note"></label>
+      <div class="modal-act">
+        <button id="dn-cancel">Отмена</button>
+        <button id="dn-save" class="primary">Добавить</button>
+      </div>`);
+    $("#dn-cancel").addEventListener("click", () => ov.remove());
+    $("#dn-save").addEventListener("click", async () => {
+      await api("/admin/api/donations/add", {
+        method: "POST",
+        body: JSON.stringify({
+          kind: $("#dn-kind").value,
+          currency: $("#dn-cur").value.trim(),
+          amount: Number($("#dn-amt").value) || 0,
+          duolingoUserId: $("#dn-uid").value.trim(),
+          note: $("#dn-note").value.trim(),
+          source: "manual",
+        }),
+      });
+      ov.remove();
+      renderDonations(root);
+    });
+  });
+  root.querySelectorAll("[data-dn]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      await api("/admin/api/donations/" + b.dataset.dn, { method: "POST", body: JSON.stringify({ id: Number(b.dataset.id) }) });
+      renderDonations(root);
+    }),
+  );
 }
 
 // ─────────────────────── очистка данных ───────────────────────

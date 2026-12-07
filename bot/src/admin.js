@@ -24,6 +24,26 @@ import {
   moveWallet,
   reorderWallets,
 } from "./wallets.js";
+import {
+  listCreatives,
+  addCreative,
+  updateCreative,
+  deleteCreative,
+  getCreative,
+  saveCreativeImage,
+  creativeImageDataUrl,
+  getTargetMode,
+  setTargetMode,
+  listTargets,
+  addTarget,
+  removeTarget,
+  listPrices,
+  setPrice,
+  listAdRemovalRequests,
+  confirmAdRemoval,
+  rejectAdRemoval,
+} from "./ads.js";
+import { listDonations, confirmDonation, rejectDonation, addDonation } from "./donations.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "public");
@@ -775,6 +795,180 @@ async function handleApi(req, res, url) {
     }
     const ok = reorderWallets(body.ids);
     json(res, ok ? 200 : 500, ok ? { ok: true } : { error: "failed" });
+    return;
+  }
+
+  // ── реклама: креативы, таргетинг, цены, заявки на отключение ──
+  if (req.method === "GET" && url.pathname === "/admin/api/ads/creatives") {
+    const items = listCreatives().map((c) => ({
+      ...c,
+      imageDataUrl: creativeImageDataUrl(c.imageFile),
+    }));
+    json(res, 200, { creatives: items });
+    return;
+  }
+
+  // принять data:image/...;base64,... → сохранить файл, вернуть имя
+  function saveImageFromBody(id, imageDataUrl) {
+    if (!imageDataUrl || typeof imageDataUrl !== "string") return null;
+    const m = /^data:image\/(png|jpe?g|gif|webp|svg\+xml);base64,(.+)$/i.exec(imageDataUrl);
+    if (!m) return null;
+    const ext = m[1].toLowerCase().replace("jpeg", "jpg").replace("+xml", "");
+    const buf = Buffer.from(m[2], "base64");
+    return saveCreativeImage(id, buf, ext);
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/ads/creatives") {
+    const body = await readBody(req);
+    if (!body || !body.title) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const id = addCreative(body);
+    if (!id) {
+      json(res, 500, { error: "failed" });
+      return;
+    }
+    saveImageFromBody(id, body.imageDataUrl);
+    json(res, 200, { ok: true, id, creative: { ...getCreative(id), imageDataUrl: creativeImageDataUrl(getCreative(id).imageFile) } });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/ads/creatives/update") {
+    const body = await readBody(req);
+    if (!body || body.id == null) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const ok = updateCreative(body.id, body);
+    if (ok && body.imageDataUrl) saveImageFromBody(body.id, body.imageDataUrl);
+    json(res, ok ? 200 : 404, ok ? { ok: true, creative: { ...getCreative(body.id), imageDataUrl: creativeImageDataUrl(getCreative(body.id).imageFile) } } : { error: "not_found" });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/ads/creatives/delete") {
+    const body = await readBody(req);
+    if (!body || body.id == null) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const ok = deleteCreative(body.id);
+    json(res, ok ? 200 : 404, ok ? { ok: true } : { error: "not_found" });
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/admin/api/ads/targets") {
+    json(res, 200, { mode: getTargetMode(), targets: listTargets() });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/ads/targets") {
+    const body = await readBody(req);
+    if (!body) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    if (body.mode != null) {
+      const ok = setTargetMode(body.mode);
+      json(res, ok ? 200 : 400, ok ? { ok: true, mode: getTargetMode() } : { error: "bad_mode" });
+      return;
+    }
+    if (body.op === "add" && body.duolingoUserId) {
+      json(res, 200, { ok: addTarget(body.duolingoUserId) });
+      return;
+    }
+    if (body.op === "remove" && body.duolingoUserId) {
+      json(res, 200, { ok: removeTarget(body.duolingoUserId) });
+      return;
+    }
+    json(res, 400, { error: "bad_request" });
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/admin/api/ads/prices") {
+    json(res, 200, { prices: listPrices() });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/ads/prices") {
+    const body = await readBody(req);
+    if (!body || !body.currency) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const ok = setPrice(body.currency, body.amount);
+    json(res, ok ? 200 : 500, ok ? { ok: true, prices: listPrices() } : { error: "failed" });
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/admin/api/ads/requests") {
+    const status = url.searchParams.get("status") || undefined;
+    json(res, 200, { requests: listAdRemovalRequests(status) });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/ads/requests/confirm") {
+    const body = await readBody(req);
+    if (!body || body.id == null) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const ok = confirmAdRemoval(body.id);
+    json(res, ok ? 200 : 404, ok ? { ok: true } : { error: "not_found" });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/ads/requests/reject") {
+    const body = await readBody(req);
+    if (!body || body.id == null) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const ok = rejectAdRemoval(body.id);
+    json(res, ok ? 200 : 404, ok ? { ok: true } : { error: "not_found" });
+    return;
+  }
+
+  // ── донаты: журнал (только новые, с момента фичи) ──
+  if (req.method === "GET" && url.pathname === "/admin/api/donations") {
+    const kind = url.searchParams.get("kind") || undefined;
+    const status = url.searchParams.get("status") || undefined;
+    const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "50", 10) || 50));
+    const offset = Math.max(0, parseInt(url.searchParams.get("offset") || "0", 10) || 0);
+    json(res, 200, listDonations({ kind, status, limit, offset }));
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/donations/confirm") {
+    const body = await readBody(req);
+    if (!body || body.id == null) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const d = confirmDonation(body.id);
+    json(res, d ? 200 : 404, d ? { ok: true, donation: d } : { error: "not_found" });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/donations/reject") {
+    const body = await readBody(req);
+    if (!body || body.id == null) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const d = rejectDonation(body.id);
+    json(res, d ? 200 : 404, d ? { ok: true } : { error: "not_found" });
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/admin/api/donations/add") {
+    const body = await readBody(req);
+    if (!body || !body.currency) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const id = addDonation(body);
+    json(res, id ? 200 : 500, id ? { ok: true, id } : { error: "failed" });
     return;
   }
 
