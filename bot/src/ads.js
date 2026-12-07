@@ -1,0 +1,434 @@
+// ═════════════════════════════════════════════════════════════════════
+// РЕКЛАМА (ads.js) — креативы, таргетинг, показ и платное отключение.
+//
+// Что делает:
+//   • хранит рекламные креативы: квадратная картинка, название,
+//     описание RU/EN, кнопка-ссылка (срок показа: старт + N дней);
+//   • общий таргетинг на всю рекламу: показывать всем / только выбранным /
+//     никому кроме выбранных (список ad_targets + режим target_mode);
+//   • выдача рекламы конкретному пользователю с учётом: скрыл на сутки
+//     (snooze), оплатил отключение (ad_removed), таргетинга;
+//   • цены на платное отключение рекламы — по каждой валюте;
+//   • заявки на отключение (pending → confirmed админом).
+//
+// Как перенести в другой проект:
+//   1. скопировать файл рядом с db.js (таблицы создаются сами);
+//   2. картинки складывать через saveCreativeImage(id, buffer, ext) —
+//      они лежат в папке imageDir (по умолчанию ./public/ads);
+//   3. отдавать рекламу: getAdForUser(duolingoUserId, lang) → объект
+//      креатива с готовым data:image (imageDataUrl) — или свой URL картинки;
+//   4. обработать в интерфейсе: «✕ не показывать сутки» → snoozeAds(userId),
+//      «отключить рекламу» → requestAdRemoval(userId, currency, amount);
+//   5. колбэки: onAdSnoozed(fn) — «пользователь скрыл рекламу».
+//
+// Зависимости: db.js. Язык lang — "ru" | "en".
+// ═════════════════════════════════════════════════════════════════════
+
+import db from "./db.js";
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+let imageDir = path.join(__dirname, "..", "public", "ads");
+
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS ad_creatives (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT DEFAULT '',
+    desc_ru TEXT DEFAULT '',
+    desc_en TEXT DEFAULT '',
+    link TEXT DEFAULT '',
+    link_label TEXT DEFAULT '',
+    image_file TEXT DEFAULT '',
+    active INTEGER DEFAULT 1,
+    start_date TEXT,
+    days INTEGER DEFAULT 7,
+    created_at TEXT DEFAULT (datetime('now'))
+  )`);
+} catch {}
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS ad_targets (
+    duolingo_user_id TEXT PRIMARY KEY,
+    created_at TEXT DEFAULT (datetime('now'))
+  )`);
+} catch {}
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS ad_settings (key TEXT PRIMARY KEY, value TEXT)`);
+} catch {}
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS ad_prices (
+    currency TEXT PRIMARY KEY,
+    amount REAL
+  )`);
+} catch {}
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS ad_snoozes (
+    duolingo_user_id TEXT PRIMARY KEY,
+    until_ts INTEGER
+  )`);
+} catch {}
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS ad_removed_users (
+    duolingo_user_id TEXT PRIMARY KEY,
+    confirmed_at TEXT DEFAULT (datetime('now'))
+  )`);
+} catch {}
+try {
+  db.exec(`CREATE TABLE IF NOT EXISTS ad_removal_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    duolingo_user_id TEXT,
+    currency TEXT,
+    amount REAL,
+    note TEXT DEFAULT '',
+    status TEXT DEFAULT 'pending',
+    created_at TEXT DEFAULT (datetime('now')),
+    confirmed_at TEXT
+  )`);
+} catch {}
+
+const snoozeHandlers = [];
+export function onAdSnoozed(fn) {
+  snoozeHandlers.push(fn);
+}
+
+export function setImageDir(dir) {
+  imageDir = dir;
+}
+
+// ─── креативы ───
+
+function creativeDto(r) {
+  return {
+    id: Number(r.id),
+    title: r.title || "",
+    descRu: r.desc_ru || "",
+    descEn: r.desc_en || "",
+    link: r.link || "",
+    linkLabel: r.link_label || "",
+    imageFile: r.image_file || "",
+    active: !!Number(r.active),
+    startDate: r.start_date || "",
+    days: Number(r.days) || 0,
+    createdAt: r.created_at || "",
+  };
+}
+
+export function addCreative(data) {
+  try {
+    const r = db
+      .prepare(
+        "INSERT INTO ad_creatives (title, desc_ru, desc_en, link, link_label, image_file, active, start_date, days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        data.title || "",
+        data.descRu || "",
+        data.descEn || "",
+        data.link || "",
+        data.linkLabel || "",
+        data.imageFile || "",
+        data.active === false ? 0 : 1,
+        data.startDate || new Date().toISOString().slice(0, 10),
+        Number(data.days) > 0 ? Number(data.days) : 7,
+      );
+    return Number(r.lastInsertRowid);
+  } catch {
+    return null;
+  }
+}
+
+export function updateCreative(id, data) {
+  try {
+    const c = db.prepare("SELECT * FROM ad_creatives WHERE id = ?").get(Number(id));
+    if (!c) return false;
+    db.prepare(
+      "UPDATE ad_creatives SET title = ?, desc_ru = ?, desc_en = ?, link = ?, link_label = ?, image_file = ?, active = ?, start_date = ?, days = ? WHERE id = ?",
+    ).run(
+      data.title != null ? data.title : c.title,
+      data.descRu != null ? data.descRu : c.desc_ru,
+      data.descEn != null ? data.descEn : c.desc_en,
+      data.link != null ? data.link : c.link,
+      data.linkLabel != null ? data.linkLabel : c.link_label,
+      data.imageFile != null ? data.imageFile : c.image_file,
+      data.active != null ? (data.active ? 1 : 0) : c.active,
+      data.startDate != null ? data.startDate : c.start_date,
+      data.days != null ? Number(data.days) : c.days,
+      Number(id),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function deleteCreative(id) {
+  try {
+    db.prepare("DELETE FROM ad_creatives WHERE id = ?").run(Number(id));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getCreative(id) {
+  try {
+    const r = db.prepare("SELECT * FROM ad_creatives WHERE id = ?").get(Number(id));
+    return r ? creativeDto(r) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function listCreatives() {
+  try {
+    return db.prepare("SELECT * FROM ad_creatives ORDER BY id DESC").all().map(creativeDto);
+  } catch {
+    return [];
+  }
+}
+
+/** Сохранить картинку креатива на диск, вернуть имя файла. */
+export function saveCreativeImage(id, buffer, ext = "png") {
+  try {
+    mkdirSync(imageDir, { recursive: true });
+    const safeExt = String(ext).toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
+    const name = "ad-" + Number(id) + "." + safeExt;
+    writeFileSync(path.join(imageDir, name), buffer);
+    updateCreative(id, { imageFile: name });
+    return name;
+  } catch {
+    return null;
+  }
+}
+
+/** data:image-URL картинки креатива (для отдачи скрипту без смешанного контента). */
+export function creativeImageDataUrl(imageFile) {
+  if (!imageFile) return null;
+  try {
+    const p = path.join(imageDir, imageFile);
+    if (!p.startsWith(imageDir) || !existsSync(p)) return null;
+    const ext = path.extname(p).slice(1).toLowerCase() || "png";
+    const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "svg" ? "image/svg+xml" : "image/png";
+    return "data:" + mime + ";base64," + readFileSync(p).toString("base64");
+  } catch {
+    return null;
+  }
+}
+
+// ─── таргетинг (один общий список на всю рекламу) ───
+
+export function getTargetMode() {
+  try {
+    const r = db.prepare("SELECT value FROM ad_settings WHERE key = 'target_mode'").get();
+    return r && ["all", "include", "exclude"].includes(r.value) ? r.value : "all";
+  } catch {
+    return "all";
+  }
+}
+
+export function setTargetMode(mode) {
+  if (!["all", "include", "exclude"].includes(mode)) return false;
+  try {
+    db.prepare("INSERT OR REPLACE INTO ad_settings (key, value) VALUES ('target_mode', ?)").run(mode);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function listTargets() {
+  try {
+    return db.prepare("SELECT duolingo_user_id, created_at FROM ad_targets ORDER BY created_at DESC").all()
+      .map((r) => ({ duolingoUserId: String(r.duolingo_user_id), createdAt: r.created_at || "" }));
+  } catch {
+    return [];
+  }
+}
+
+export function addTarget(duolingoUserId) {
+  try {
+    db.prepare("INSERT OR IGNORE INTO ad_targets (duolingo_user_id) VALUES (?)").run(String(duolingoUserId));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function removeTarget(duolingoUserId) {
+  try {
+    db.prepare("DELETE FROM ad_targets WHERE duolingo_user_id = ?").run(String(duolingoUserId));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ─── цены на отключение рекламы ───
+
+export function listPrices() {
+  try {
+    return db.prepare("SELECT currency, amount FROM ad_prices ORDER BY currency").all()
+      .map((r) => ({ currency: r.currency, amount: Number(r.amount) || 0 }));
+  } catch {
+    return [];
+  }
+}
+
+export function setPrice(currency, amount) {
+  try {
+    db.prepare("INSERT OR REPLACE INTO ad_prices (currency, amount) VALUES (?, ?)")
+      .run(String(currency).toUpperCase(), Number(amount) || 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ─── скрытие на сутки ───
+
+export function snoozeAds(duolingoUserId, hours = 24) {
+  try {
+    const until = Date.now() + hours * 3600 * 1000;
+    db.prepare("INSERT OR REPLACE INTO ad_snoozes (duolingo_user_id, until_ts) VALUES (?, ?)")
+      .run(String(duolingoUserId), until);
+    for (const fn of snoozeHandlers) {
+      try {
+        fn({ duolingoUserId: String(duolingoUserId), until });
+      } catch {}
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isSnoozed(duolingoUserId) {
+  try {
+    const r = db.prepare("SELECT until_ts FROM ad_snoozes WHERE duolingo_user_id = ?").get(String(duolingoUserId));
+    return !!r && Number(r.until_ts) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+// ─── платное отключение ───
+
+export function isAdRemoved(duolingoUserId) {
+  try {
+    return !!db.prepare("SELECT 1 AS ok FROM ad_removed_users WHERE duolingo_user_id = ?").get(String(duolingoUserId));
+  } catch {
+    return false;
+  }
+}
+
+export function removeAdsFor(duolingoUserId) {
+  try {
+    db.prepare("INSERT OR REPLACE INTO ad_removed_users (duolingo_user_id) VALUES (?)").run(String(duolingoUserId));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function requestAdRemoval({ duolingoUserId, currency, amount, note = "" }) {
+  try {
+    const r = db
+      .prepare("INSERT INTO ad_removal_requests (duolingo_user_id, currency, amount, note) VALUES (?, ?, ?, ?)")
+      .run(String(duolingoUserId), String(currency || "").toUpperCase(), Number(amount) || 0, note);
+    return Number(r.lastInsertRowid);
+  } catch {
+    return null;
+  }
+}
+
+export function listAdRemovalRequests(status) {
+  try {
+    const rows = status
+      ? db.prepare("SELECT * FROM ad_removal_requests WHERE status = ? ORDER BY created_at DESC, id DESC").all(status)
+      : db.prepare("SELECT * FROM ad_removal_requests ORDER BY created_at DESC, id DESC").all();
+    return rows.map((r) => ({
+      id: Number(r.id),
+      duolingoUserId: String(r.duolingo_user_id || ""),
+      currency: r.currency,
+      amount: Number(r.amount) || 0,
+      note: r.note || "",
+      status: r.status,
+      createdAt: r.created_at || "",
+      confirmedAt: r.confirmed_at || "",
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export function confirmAdRemoval(id) {
+  try {
+    const r = db.prepare("SELECT * FROM ad_removal_requests WHERE id = ?").get(Number(id));
+    if (!r) return false;
+    db.prepare("UPDATE ad_removal_requests SET status = 'confirmed', confirmed_at = datetime('now') WHERE id = ?").run(Number(id));
+    removeAdsFor(r.duolingo_user_id);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function rejectAdRemoval(id) {
+  try {
+    db.prepare("UPDATE ad_removal_requests SET status = 'rejected' WHERE id = ?").run(Number(id));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ─── выдача рекламы пользователю ───
+
+function inTargetList(duolingoUserId) {
+  try {
+    return !!db.prepare("SELECT 1 AS ok FROM ad_targets WHERE duolingo_user_id = ?").get(String(duolingoUserId));
+  } catch {
+    return false;
+  }
+}
+
+function isCreativeLive(c, now = new Date()) {
+  if (!Number(c.active)) return false;
+  const start = c.start_date ? new Date(c.start_date + "T00:00:00") : null;
+  const days = Number(c.days) > 0 ? Number(c.days) : 7;
+  if (start) {
+    const end = new Date(start.getTime() + days * 24 * 3600 * 1000);
+    if (now < start || now >= end) return false;
+  }
+  return true;
+}
+
+/**
+ * Реклама для пользователя: null — если показывать нечего.
+ * lang: "ru" | "en" — выбирает описание.
+ */
+export function getAdForUser(duolingoUserId, lang = "ru") {
+  try {
+    if (!duolingoUserId) return null;
+    if (isAdRemoved(duolingoUserId)) return null;
+    if (isSnoozed(duolingoUserId)) return null;
+    const mode = getTargetMode();
+    const listed = inTargetList(duolingoUserId);
+    if (mode === "include" && !listed) return null;
+    if (mode === "exclude" && listed) return null;
+    const live = db.prepare("SELECT * FROM ad_creatives").all().filter((c) => isCreativeLive(c));
+    if (!live.length) return null;
+    const c = live[Math.floor(Math.random() * live.length)];
+    const dto = creativeDto(c);
+    return {
+      id: dto.id,
+      title: dto.title,
+      desc: (lang === "en" ? dto.descEn : dto.descRu) || dto.descRu || dto.descEn,
+      link: dto.link,
+      linkLabel: dto.linkLabel,
+      imageDataUrl: creativeImageDataUrl(dto.imageFile),
+    };
+  } catch {
+    return null;
+  }
+}

@@ -6,9 +6,37 @@ import db from "./db.js";
 import { encryptJWT, decryptJWT } from "./crypto.js";
 import { t, userLang, fmtNum, fmtSigned } from "./i18n.js";
 import { initAdmin, handleAdmin, createLoginCode, revokeAllSessions } from "./admin.js";
+import { ensureWalletsSeeded } from "./wallets.js";
+import {
+  getAdForUser,
+  snoozeAds,
+  requestAdRemoval,
+  listPrices,
+  onAdSnoozed,
+} from "./ads.js";
 
 const bot = new Bot(config.tgBotToken);
 initAdmin(bot, { getAllBalances, wipeUserData });
+// разово переносим кошельки из .env в БД, если там ещё пусто
+ensureWalletsSeeded(config);
+// пользователь скрыл рекламу на сутки — админу
+onAdSnoozed(({ duolingoUserId }) => {
+  const uname = (() => {
+    try {
+      const r = db.prepare("SELECT username FROM script_installs WHERE duolingo_user_id = ?").get(String(duolingoUserId));
+      return (r && r.username) || String(duolingoUserId);
+    } catch {
+      return String(duolingoUserId);
+    }
+  })();
+  bot.api.sendMessage(config.adminTgId,
+    `😴 <b>Скрыта реклама на сутки</b>\n\n` +
+    `👤 <b>${uname}</b>\n` +
+    `🆔 <code>${duolingoUserId}</code>\n` +
+    `📅 ${new Date().toLocaleString("ru")}`,
+    { parse_mode: "HTML" }
+  ).catch(() => {});
+});
 
 // язык ответа: "en" только если скрипт прислал "en", иначе "ru" (старые пользователи не переключаются)
 function langOf(tgId) {
@@ -2531,7 +2559,7 @@ const rateLimitMap = new Map();
 // HTTP API для скрипта (генерация кодов линковки)
 const httpServer = createServer((req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
 
   if (req.method === "OPTIONS") {
@@ -2970,6 +2998,92 @@ const httpServer = createServer((req, res) => {
         } catch {}
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, synced: Array.isArray(xpLog) ? xpLog.length : 0, pendingActions, pendingChanges, streakSaver: !!streakSaverVal, days: daysOut }));
+      } catch (e) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: e.message }));
+      }
+    });
+    return;
+  }
+
+  // === РЕКЛАМА (выдача креатива скрипту, скрытие, заявки на отключение) ===
+  if (req.method === "GET" && req.url.startsWith("/api/ads")) {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    // цены на отключение — без пользователя
+    if (url.pathname === "/api/ads/prices") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, prices: listPrices() }));
+      return;
+    }
+    const duoId = url.searchParams.get("duolingoUserId");
+    if (!duoId) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "duolingoUserId required" }));
+      return;
+    }
+    if (isDuoBanned(duoId)) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "banned" }));
+      return;
+    }
+    const lang = url.searchParams.get("lang") === "en" ? "en" : "ru";
+    const ad = getAdForUser(duoId, lang);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, ad }));
+    return;
+  }
+
+  if (req.method === "POST" && req.url === "/api/ads/snooze") {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      try {
+        const { duolingoUserId } = JSON.parse(body || "{}");
+        if (!duolingoUserId) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "duolingoUserId required" }));
+          return;
+        }
+        if (isDuoBanned(duolingoUserId)) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "banned" }));
+          return;
+        }
+        const ok = snoozeAds(duolingoUserId, 24);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok }));
+      } catch (e) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: e.message }));
+      }
+    });
+    return;
+  }
+
+  if (req.method === "POST" && req.url === "/api/ads/removal-request") {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      try {
+        const { duolingoUserId, currency, amount, note } = JSON.parse(body || "{}");
+        if (!duolingoUserId || !currency) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "duolingoUserId and currency required" }));
+          return;
+        }
+        if (isDuoBanned(duolingoUserId)) {
+          res.writeHead(403, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "banned" }));
+          return;
+        }
+        const id = requestAdRemoval({ duolingoUserId, currency, amount, note: note || "" });
+        if (!id) {
+          res.writeHead(500, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "failed" }));
+          return;
+        }
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true, id }));
       } catch (e) {
         res.writeHead(500, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: e.message }));
