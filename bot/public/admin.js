@@ -1,4 +1,4 @@
-// Админка: вход по одноразовому коду, дальше всё через /admin/api/*.
+﻿// Админка: вход по одноразовому коду, дальше всё через /admin/api/*.
 // Идентичности в клиенте нет — права проверяет только сервер.
 "use strict";
 
@@ -735,14 +735,14 @@ const ADS_TABS = [
 async function renderAds() {
   const c = content();
   const tabs = ADS_TABS.map(([k, label]) => `<button class="atab ${state.adsTab === k ? "active" : ""}" data-ads-tab="${k}">${label}</button>`).join("");
-  c.innerHTML = `<h3 class="sec-h">Реклама</h3><nav class="ads-tabs">${tabs}</nav><div id="ads-body"><p class="muted">Загрузка…</p></div>`;
+  c.innerHTML = `<h3 class="sec-h">Реклама</h3><nav class="cr-tabs">${tabs}</nav><div id="cr-body"><p class="muted">Загрузка…</p></div>`;
   c.querySelectorAll("[data-ads-tab]").forEach((b) =>
     b.addEventListener("click", () => {
       state.adsTab = b.dataset.adsTab;
       renderAds();
     }),
   );
-  const body = $("#ads-body");
+  const body = $("#cr-body");
   if (!body) return;
   if (state.adsTab === "creatives") return renderAdCreatives(body);
   if (state.adsTab === "targets") return renderAdTargets(body);
@@ -766,15 +766,15 @@ async function renderAdCreatives(root) {
       <p class="muted">Квадратная картинка, название, описание RU/EN, ссылка. Срок: старт + N дней.</p>
       <button id="ad-add" class="primary">+ Креатив</button>
     </div>
-    <div class="ad-grid">
+    <div class="cr-grid">
       ${list.map((c) => `
-        <div class="ad-card" data-id="${c.id}">
-          <div class="ad-img">${
+        <div class="cr-card" data-id="${c.id}">
+          <div class="cr-img">${
             c.hasImage
               ? `<img data-adimg="${c.id}" src="/admin/api/ads/image?id=${c.id}" alt="">`
               : "<span class='muted'>нет картинки</span>"
           }</div>
-          <div class="ad-meta">
+          <div class="cr-meta">
             <b>${esc(c.title)}</b>
             <div class="sub">${esc(c.descRu) || "—"}</div>
             <div class="sub">${esc(c.descEn) || "—"}</div>
@@ -825,7 +825,7 @@ function openCreativeEdit(c) {
     <label>Текст кнопки (RU)<input id="a-link-label-ru" value="${esc(c ? (c.linkLabelRu || c.linkLabel) : "")}" placeholder="Открыть"></label>
     <label>Текст кнопки (EN)<input id="a-link-label-en" value="${esc(c ? c.linkLabelEn : "")}" placeholder="Open"></label>
     <label>Картинка (квадрат)<input id="a-img" type="file" accept="image/*"></label>
-    <div id="a-img-preview" class="ad-img-preview">
+    <div id="a-img-preview" class="cr-img-preview">
       ${c && c.hasImage ? `<img data-adimg="${c.id}" src="/admin/api/ads/image?id=${c.id}" alt="">` : '<span class="muted">нет картинки</span>'}
     </div>
     <div class="row">
