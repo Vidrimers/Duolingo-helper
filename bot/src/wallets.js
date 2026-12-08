@@ -161,7 +161,8 @@ export function reorderWallets(ids) {
 // Адреса внешних API; configureApis() зовётся один раз при старте проекта.
 let apis = {
   kaspaApiUrl: "https://api.kaspa.org",
-  tonApiUrl: "https://api.toncenter.com/api/v2",
+  // toncenter.com часто лежит (521) — основной источник tonapi.io
+  tonApiUrl: "https://tonapi.io/v2",
   tronApiUrl: "https://api.trongrid.io",
   tronApiKey: "",
   btcApiUrl: "https://blockstream.info/api",
@@ -196,9 +197,12 @@ export async function fetchBalance(currency, address) {
       return Number.isFinite(b) ? b / 100000000 : null;
     }
     if (cur === "TON") {
-      const res = await fetch(`${apis.tonApiUrl}/getAddressBalance?address=${encodeURIComponent(address)}`);
+      // tonapi.io: GET /v2/accounts/{address} → balance в нанотонах
+      const res = await fetch(`${apis.tonApiUrl}/accounts/${encodeURIComponent(address)}`, {
+        headers: { accept: "application/json" },
+      });
       const d = await res.json();
-      const b = parseInt(d.result, 10);
+      const b = Number(d && d.balance);
       return Number.isFinite(b) ? b / 1000000000 : null;
     }
     if (cur === "USDT") {
