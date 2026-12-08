@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.4
+// @version      2026.12.5
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -621,6 +621,7 @@ const BUILD_KIND = "github";
       "cloud.needSupportText": "Облачные сохранения доступны после доната — того же, что отключает рекламу. Откройте «Отключить рекламу», чтобы увидеть сумму и сделать перевод.",
       "cloud.needSupportOpen": "Отключить рекламу",
       "cloud.needSupportStatus": "Доступно после поддержки проекта",
+      "theme.needSupportText": "Премиум-темы открываются донатом — тем же, что отключает рекламу. Откройте «Отключить рекламу», чтобы увидеть сумму и сделать перевод.",
       // окно, бейдж, футер
       "ui.badgeDefault": "Проверка…",
       "ui.badgeHint": "нажми, чтобы открыть панель",
@@ -1267,6 +1268,7 @@ const BUILD_KIND = "github";
       "cloud.needSupportText": "Cloud saves are available after a donation — the same one that turns off ads. Open “Turn off ads” to see the amount and make a transfer.",
       "cloud.needSupportOpen": "Turn off ads",
       "cloud.needSupportStatus": "Available after supporting the project",
+      "theme.needSupportText": "Premium themes unlock with a donation — the same one that turns off ads. Open “Turn off ads” to see the amount and make a transfer.",
       // window, badge, footer
       "ui.badgeDefault": "Checking…",
       "ui.badgeHint": "click to open the panel",
@@ -2800,6 +2802,9 @@ const BUILD_KIND = "github";
             }
             .dh-select-option:hover {
                 background: rgba(102,126,234,0.2);
+            }
+            .dh-select-option.locked {
+                opacity: 0.55;
             }
             .dh-modal.dh-theme-vista .dh-select {
                 background: rgba(255,255,255,0.4);
@@ -5182,12 +5187,12 @@ const BUILD_KIND = "github";
                             <div class="dh-select-option" data-theme="xp">WinXP</div>
                             <div class="dh-select-option" data-theme="vista">Vista</div>
                             <div class="dh-select-option" data-theme="win11">Win11</div>
-                            <div class="dh-select-option" data-theme="m3l">Material 3 Light</div>
-                            <div class="dh-select-option" data-theme="m3d">Material 3 Dark</div>
-                            <div class="dh-select-option" data-theme="macos">MacOS</div>
-                            <div class="dh-select-option" data-theme="iosold">iOS old</div>
-                            <div class="dh-select-option" data-theme="glass">iOS Liquid Glass</div>
-                            <div class="dh-select-option" data-theme="dmd">Die my Darling</div>
+                            <div class="dh-select-option locked" data-theme="m3l" data-premium="1">🔒 Material 3 Light</div>
+                            <div class="dh-select-option locked" data-theme="m3d" data-premium="1">🔒 Material 3 Dark</div>
+                            <div class="dh-select-option locked" data-theme="macos" data-premium="1">🔒 MacOS</div>
+                            <div class="dh-select-option locked" data-theme="iosold" data-premium="1">🔒 iOS old</div>
+                            <div class="dh-select-option locked" data-theme="glass" data-premium="1">🔒 iOS Liquid Glass</div>
+                            <div class="dh-select-option locked" data-theme="dmd" data-premium="1">🔒 Die my Darling</div>
                         </div>
                     </div>
                 </div>
@@ -12316,7 +12321,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.4";
+    "2026.12.5";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";
@@ -13221,8 +13226,17 @@ function savePage() {
       });
       if (els.setThemeOpts && els.setThemeOpts.length) {
         els.setThemeOpts.forEach((opt) => {
-          opt.addEventListener("click", (e) => {
+          opt.addEventListener("click", async (e) => {
             e.stopPropagation();
+            // премиум-темы — после доната (тот же, что гасит рекламу)
+            if (opt.dataset.premium === "1") {
+              const ok = await hasProjectSupport();
+              if (!ok) {
+                els.setTheme.classList.remove("open");
+                showSupportPaywall(t("theme.needSupportText"));
+                return;
+              }
+            }
             DATA.settings.theme = opt.dataset.theme || "win95";
             saveData();
             applyTheme();
@@ -13834,7 +13848,7 @@ function savePage() {
   }
 
   /** Модалка «нужен донат» — открывает модалку отключения рекламы. */
-  function showCloudPaywall() {
+  function showSupportPaywall(text) {
     if (!shadow) return;
     const theme = DATA.settings.theme || "win95";
     const overlay = document.createElement("div");
@@ -13842,7 +13856,7 @@ function savePage() {
     overlay.innerHTML = `
       <div class="dh-confirm-box" style="width:380px">
         <div class="dh-confirm-title">${t("cloud.needSupportTitle")}</div>
-        <div class="dh-confirm-body" style="line-height:1.5">${t("cloud.needSupportText")}</div>
+        <div class="dh-confirm-body" style="line-height:1.5">${text || t("cloud.needSupportText")}</div>
         <div class="dh-confirm-actions">
           <button class="dh-btn" data-cp="close">${t("ui.close")}</button>
           <button class="dh-btn dh-btn-primary" data-cp="open">${t("cloud.needSupportOpen")}</button>
@@ -13858,8 +13872,15 @@ function savePage() {
     });
   }
 
-  /** true, если донат уже был; иначе показывает paywall и false. */
-  async function ensureCloudSupport() {
+  function showCloudPaywall() {
+    showSupportPaywall(t("cloud.needSupportText"));
+  }
+
+  /**
+   * Есть ли донат (тот же, что гасит рекламу).
+   * Проверяет сервер; при сетевой ошибке — fail-open (не блокируем UI).
+   */
+  async function hasProjectSupport() {
     const myId = getMyId();
     const jwt = getToken();
     if (!myId || !jwt) return false;
@@ -13867,11 +13888,15 @@ function savePage() {
       BOT_API + "/api/backup?duolingoUserId=" + encodeURIComponent(myId) + "&meta=1",
       { method: "GET", headers: { authorization: "Bearer " + jwt } },
     );
-    if (res && (res.needSupport || res.error === "need_support")) {
-      showCloudPaywall();
-      return false;
-    }
+    if (res && (res.needSupport || res.error === "need_support")) return false;
     return true;
+  }
+
+  /** true, если донат уже был; иначе показывает paywall и false. */
+  async function ensureCloudSupport() {
+    const ok = await hasProjectSupport();
+    if (!ok) showCloudPaywall();
+    return ok;
   }
 
   /** Сохраняет все аккаунты в облако (тот же формат, что и экспорт). */
@@ -14150,6 +14175,21 @@ function savePage() {
 
     // стартовое состояние окна
     applyStartState();
+
+    // премиум-тема без доната — откат на Win95 (после проверки)
+    try {
+      const PREMIUM_THEMES = ["m3l", "m3d", "macos", "iosold", "glass", "dmd"];
+      const curTheme = DATA.settings.theme || "win95";
+      if (PREMIUM_THEMES.includes(curTheme)) {
+        hasProjectSupport().then((ok) => {
+          if (!ok && DATA.settings.theme === curTheme) {
+            DATA.settings.theme = "win95";
+            saveData();
+            applyTheme();
+          }
+        });
+      }
+    } catch {}
 
     // продолжение автопрактики после перезагрузки страницы
     try { resumeAutoPractice(); } catch {}
