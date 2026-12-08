@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.8
+// @version      2026.12.9
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -2680,7 +2680,7 @@ const BUILD_KIND = "github";
                 gap: 12px;
                 max-width: 720px;
                 margin: 0 auto;
-                padding: 10px 12px;
+                padding: 10px 12px 18px 12px;
                 background: #fff;
                 color: #222;
                 border: 1px solid #c9d1d9;
@@ -2746,6 +2746,20 @@ const BUILD_KIND = "github";
                 white-space: nowrap;
             }
             .dh-adbar .dh-ad-x:hover { background: #eef2f6; }
+            /* тихая кнопка «не показывать сутки» — внизу справа */
+            .dh-adbar .dh-ad-snooze {
+                position: absolute;
+                right: 10px;
+                bottom: 6px;
+                border: none;
+                background: none;
+                color: #9aa3ad;
+                font-size: 10px;
+                cursor: pointer;
+                padding: 2px 4px;
+                white-space: nowrap;
+            }
+            .dh-adbar .dh-ad-snooze:hover { color: #5b6670; }
             .dh-adbar.dh-theme-dmd {
                 background: #1a1a1a;
                 color: #eee;
@@ -2757,6 +2771,10 @@ const BUILD_KIND = "github";
                 color: #ccc;
                 border-color: #444;
             }
+            .dh-adbar.dh-theme-dmd .dh-ad-snooze,
+            .dh-adbar.dh-theme-m3d .dh-ad-snooze { color: #777; }
+            .dh-adbar.dh-theme-dmd .dh-ad-snooze:hover,
+            .dh-adbar.dh-theme-m3d .dh-ad-snooze:hover { color: #aaa; }
             .dh-adbar.dh-theme-glass {
                 background: rgba(255,255,255,0.82);
                 backdrop-filter: blur(12px);
@@ -8595,8 +8613,8 @@ const BUILD_KIND = "github";
       <div class="dh-ad-actions">
         <a class="dh-ad-link" target="_blank" rel="noopener"></a>
         <button class="dh-ad-x" data-ad="skip">✕</button>
-        <button class="dh-ad-x" data-ad="snooze"></button>
-      </div>`;
+      </div>
+      <button class="dh-ad-snooze" data-ad="snooze"></button>`;
     bar.querySelector(".dh-ad-title").textContent = String(ad.title || "");
     bar.querySelector(".dh-ad-desc").textContent = String(ad.desc || "");
     const link = bar.querySelector(".dh-ad-link");
@@ -8605,7 +8623,6 @@ const BUILD_KIND = "github";
     const skipBtn = bar.querySelector('[data-ad="skip"]');
     const snoozeBtn = bar.querySelector('[data-ad="snooze"]');
     skipBtn.title = t("ad.skip");
-    snoozeBtn.title = t("ad.snooze");
     snoozeBtn.textContent = t("ad.snooze");
     bar.addEventListener("click", (e) => {
       const b = e.target.closest("[data-ad]");
@@ -12438,7 +12455,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.8";
+    "2026.12.9";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";

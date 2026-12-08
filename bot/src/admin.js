@@ -268,7 +268,7 @@ function serveFile(res, file, type) {
     res.end("Not found");
     return;
   }
-  res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-cache" });
+  res.writeHead(200, { "Content-Type": type, "Cache-Control": "no-store, max-age=0" });
   res.end(readFileSync(p));
 }
 
