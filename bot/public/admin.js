@@ -911,7 +911,7 @@ async function renderDonations(root) {
       <button id="dn-add">+ Внести вручную</button>
     </div>
     <table class="grid">
-      <thead><tr><th>#</th><th>Тип</th><th>Пользователь</th><th>Сумма</th><th>Источник</th><th>Заметка</th><th>Статус</th><th>Дата</th><th></th></tr></thead>
+      <thead><tr><th>#</th><th>Тип</th><th>Пользователь</th><th>Сумма</th><th>Источник</th><th>Заметка</th><th>Статус</th><th>Оплатил</th><th>Дата</th><th></th></tr></thead>
       <tbody>
         ${list.map((r) => `<tr>
           <td>${r.id}</td>
@@ -921,13 +921,15 @@ async function renderDonations(root) {
           <td>${esc(r.source)}</td>
           <td>${esc(r.note) || '<span class="muted">—</span>'}</td>
           <td>${esc(r.status)}</td>
+          <td class="c-act"><label class="row tight" title="Оплатил: нет рекламы + облако + премиум-темы"><input type="checkbox" data-dnact="adflag" data-uid="${esc(r.duolingoUserId)}" ${r.adRemoved ? "checked" : ""} ${r.duolingoUserId ? "" : "disabled"}></label></td>
           <td class="nowrap">${esc(fmtDate(r.createdAt))}</td>
           <td class="c-act">
             ${r.status === "pending" ? `
               <button class="mini" data-dn="confirm" data-id="${r.id}" title="Подтвердить">✅</button>
               <button class="mini" data-dn="reject" data-id="${r.id}" title="Отклонить">✖</button>` : ""}
+            <button class="mini" data-dnact="delete" data-id="${r.id}" data-uid="${esc(r.duolingoUserId)}" title="Удалить запись и снять флаг «оплатил»">🗑</button>
           </td>
-        </tr>`).join("") || '<tr><td colspan="9" class="muted">Донатов пока нет.</td></tr>'}
+        </tr>`).join("") || '<tr><td colspan="10" class="muted">Донатов пока нет.</td></tr>'}
       </tbody>
     </table>`;
   $("#dn-add").addEventListener("click", () => {
@@ -966,6 +968,28 @@ async function renderDonations(root) {
       renderDonations(root);
     }),
   );
+  // галочка «Оплатил» и 🗑 (полный откат)
+  root.querySelectorAll("[data-dnact]").forEach((el) => {
+    const act = el.dataset.dnact;
+    if (act === "adflag") {
+      el.addEventListener("change", async () => {
+        if (!el.dataset.uid) return;
+        await api("/admin/api/donations/adflag", {
+          method: "POST",
+          body: JSON.stringify({ duolingoUserId: el.dataset.uid, on: el.checked }),
+        });
+      });
+    } else if (act === "delete") {
+      el.addEventListener("click", async () => {
+        if (!confirm("Удалить запись и снять флаг «оплатил»? Пользователь снова как будто не платил.")) return;
+        await api("/admin/api/donations/delete", {
+          method: "POST",
+          body: JSON.stringify({ id: Number(el.dataset.id) }),
+        });
+        renderDonations(root);
+      });
+    }
+  });
 }
 
 // ─────────────────────── очистка данных ───────────────────────

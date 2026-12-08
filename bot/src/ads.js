@@ -330,6 +330,16 @@ export function removeAdsFor(duolingoUserId) {
   }
 }
 
+/** Снять флаг «оплатил» — пользователь снова как будто не платил. */
+export function restoreAdsFor(duolingoUserId) {
+  try {
+    db.prepare("DELETE FROM ad_removed_users WHERE duolingo_user_id = ?").run(String(duolingoUserId));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function requestAdRemoval({ duolingoUserId, currency, amount, note = "" }) {
   try {
     const r = db

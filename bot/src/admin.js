@@ -42,8 +42,11 @@ import {
   listAdRemovalRequests,
   confirmAdRemoval,
   rejectAdRemoval,
+  removeAdsFor,
+  restoreAdsFor,
+  isAdRemoved,
 } from "./ads.js";
-import { listDonations, confirmDonation, rejectDonation, addDonation } from "./donations.js";
+import { listDonations, confirmDonation, rejectDonation, addDonation, getDonation } from "./donations.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "..", "public");
@@ -935,7 +938,48 @@ async function handleApi(req, res, url) {
     const status = url.searchParams.get("status") || undefined;
     const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "50", 10) || 50));
     const offset = Math.max(0, parseInt(url.searchParams.get("offset") || "0", 10) || 0);
-    json(res, 200, listDonations({ kind, status, limit, offset }));
+    const out = listDonations({ kind, status, limit, offset });
+    // галочка «Оплатил» — текущий флаг ad_removed
+    out.rows = out.rows.map((r) => ({
+      ...r,
+      adRemoved: r.duolingoUserId ? isAdRemoved(r.duolingoUserId) : false,
+    }));
+    json(res, 200, out);
+    return;
+  }
+
+  // флаг «оплатил»: вкл/выкл (реклама + облако + премиум-темы)
+  if (req.method === "POST" && url.pathname === "/admin/api/donations/adflag") {
+    const body = await readBody(req);
+    if (!body || !body.duolingoUserId) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const ok = body.on ? removeAdsFor(body.duolingoUserId) : restoreAdsFor(body.duolingoUserId);
+    json(res, ok ? 200 : 500, ok ? { ok: true, adRemoved: !!body.on } : { error: "failed" });
+    return;
+  }
+
+  // удалить запись доната + откатить «оплатил» (как будто не платил)
+  if (req.method === "POST" && url.pathname === "/admin/api/donations/delete") {
+    const body = await readBody(req);
+    if (!body || body.id == null) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    const d = getDonation(body.id);
+    if (!d) {
+      json(res, 404, { error: "not_found" });
+      return;
+    }
+    try {
+      db.prepare("DELETE FROM donations WHERE id = ?").run(Number(body.id));
+    } catch {
+      json(res, 500, { error: "failed" });
+      return;
+    }
+    if (d.duolingoUserId) restoreAdsFor(d.duolingoUserId);
+    json(res, 200, { ok: true });
     return;
   }
 
