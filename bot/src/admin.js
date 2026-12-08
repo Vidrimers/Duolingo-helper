@@ -932,6 +932,65 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  // ── аналитика: проценты настроек (темы, тумблеры) ──
+  if (req.method === "GET" && url.pathname === "/admin/api/analytics") {
+    const base = url.searchParams.get("base") === "active" ? "active" : "all";
+    const where = base === "active" ? "WHERE last_seen IS NOT NULL AND last_seen >= datetime('now', '-7 days')" : "";
+    const total = db.prepare("SELECT COUNT(*) AS n FROM script_installs " + where).get().n || 0;
+    const rows = db
+      .prepare("SELECT settings_json FROM script_installs " + where)
+      .all()
+      .map((r) => {
+        try {
+          return r.settings_json ? JSON.parse(r.settings_json) : null;
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
+    const withSettings = rows.length;
+    const dist = (key) => {
+      const m = new Map();
+      for (const s of rows) {
+        const v = String(s[key] != null ? s[key] : "—");
+        m.set(v, (m.get(v) || 0) + 1);
+      }
+      return [...m.entries()]
+        .map(([value, count]) => ({ value, count, pct: withSettings ? Math.round((count / withSettings) * 1000) / 10 : 0 }))
+        .sort((a, b) => b.count - a.count);
+    };
+    const toggles = (keys) =>
+      keys.map((key) => {
+        const on = rows.filter((s) => !!s[key]).length;
+        return {
+          key,
+          on,
+          off: withSettings - on,
+          pct: withSettings ? Math.round((on / withSettings) * 1000) / 10 : 0,
+        };
+      });
+    json(res, 200, {
+      base,
+      total,
+      withSettings,
+      themes: dist("theme"),
+      langs: dist("lang"),
+      startStates: dist("startState"),
+      toggles: toggles([
+        "protectHearts",
+        "lessonShortener",
+        "storiesShortener",
+        "freeSuper",
+        "autoSolver",
+        "fakeXpBoost",
+        "streakSaver",
+        "autoCheck",
+        "showBadge",
+      ]),
+    });
+    return;
+  }
+
   // ── донаты: журнал (только новые, с момента фичи) ──
   if (req.method === "GET" && url.pathname === "/admin/api/donations") {
     const kind = url.searchParams.get("kind") || undefined;

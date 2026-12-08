@@ -203,6 +203,13 @@ try {
 try {
   db.exec(`ALTER TABLE script_installs ADD COLUMN note TEXT`);
 } catch {}
+// миграция: аналитика — снимок настроек скрипта и время последней активности
+try {
+  db.exec(`ALTER TABLE script_installs ADD COLUMN last_seen TEXT`);
+} catch {}
+try {
+  db.exec(`ALTER TABLE script_installs ADD COLUMN settings_json TEXT`);
+} catch {}
 // миграция: веб-админка — сессии входа (httpOnly cookie) и одноразовые коды
 try {
   db.exec(`CREATE TABLE IF NOT EXISTS admin_sessions (

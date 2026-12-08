@@ -3,7 +3,7 @@
 "use strict";
 
 const $ = (sel) => document.querySelector(sel);
-const state = { sec: "users", tab: "all", page: 1, q: "", bugStatus: "received", sort: {}, adsTab: "creatives" };
+const state = { sec: "users", tab: "all", page: 1, q: "", bugStatus: "received", sort: {}, adsTab: "creatives", analyticsBase: "all" };
 
 async function api(path, opts = {}) {
   const res = await fetch(path, {
@@ -47,6 +47,7 @@ function render() {
   $("#tabs").style.display = state.sec === "users" ? "" : "none";
   if (state.sec === "users") return state.tab === "links" ? renderLinks() : renderUsers();
   if (state.sec === "stats") return renderStats();
+  if (state.sec === "analytics") return renderAnalytics();
   if (state.sec === "bans") return renderBans();
   if (state.sec === "bugs") return renderBugs();
   if (state.sec === "balance") return renderBalances();
@@ -620,6 +621,94 @@ function openWalletEdit(w, list) {
       $("#w-msg").className = "msg error";
     }
   });
+}
+
+// ─────────────────────── аналитика ───────────────────────
+
+function anBar(pct) {
+  return `<div class="an-bar"><div class="an-fill" style="width:${Math.min(100, pct)}%"></div></div>`;
+}
+
+function anDistTable(title, rows) {
+  return `
+    <h4 class="an-h">${title}</h4>
+    <table class="grid an-table">
+      <thead><tr><th></th><th>Значение</th><th>Чел.</th><th>%</th><th></th></tr></thead>
+      <tbody>
+        ${rows.map((r) => `
+          <tr>
+            <td></td>
+            <td>${esc(r.value)}</td>
+            <td>${r.count}</td>
+            <td><b>${r.pct}%</b></td>
+            <td style="width:40%">${anBar(r.pct)}</td>
+          </tr>`).join("") || '<tr><td colspan="5" class="muted">Нет данных.</td></tr>'}
+      </tbody>
+    </table>`;
+}
+
+function anTogglesTable(rows) {
+  const label = {
+    protectHearts: "Защита сердец",
+    lessonShortener: "Короткие уроки",
+    storiesShortener: "Короткие stories",
+    freeSuper: "Free Max / Super",
+    autoSolver: "Автосолвер",
+    fakeXpBoost: "Fake XP-буст",
+    streakSaver: "Не терять стрик",
+    autoCheck: "Авто-проверка",
+    showBadge: "Бейдж",
+  };
+  return `
+    <h4 class="an-h">Тумблеры (включено)</h4>
+    <table class="grid an-table">
+      <thead><tr><th>Функция</th><th>Вкл.</th><th>Выкл.</th><th>%</th><th></th></tr></thead>
+      <tbody>
+        ${rows.map((r) => `
+          <tr>
+            <td>${label[r.key] || esc(r.key)}</td>
+            <td>${r.on}</td>
+            <td>${r.off}</td>
+            <td><b>${r.pct}%</b></td>
+            <td style="width:40%">${anBar(r.pct)}</td>
+          </tr>`).join("")}
+      </tbody>
+    </table>`;
+}
+
+async function renderAnalytics() {
+  const c = content();
+  const base = state.analyticsBase || "all";
+  c.innerHTML = '<p class="muted">Загружаю аналитику…</p>';
+  const d = await api("/admin/api/analytics?base=" + base);
+  if (d.unauthorized) return show("login");
+  if (d.error) {
+    c.innerHTML = '<p class="msg error">Не удалось загрузить аналитику.</p>';
+    return;
+  }
+  c.innerHTML = `
+    <div class="wallets-head">
+      <div>
+        <h3 class="sec-h">Аналитика настроек</h3>
+        <p class="muted">Снимок настроек скрипта (тема, язык, тумблеры) из sync-stats.</p>
+      </div>
+      <div class="row" style="gap:12px">
+        <label class="row tight"><input type="radio" name="an-base" value="all" ${base === "all" ? "checked" : ""}> Все установки</label>
+        <label class="row tight"><input type="radio" name="an-base" value="active" ${base === "active" ? "checked" : ""}> Только активные (7 дней)</label>
+      </div>
+    </div>
+    <p class="muted">Всего в базе: <b>${d.total}</b> · со снимком настроек: <b>${d.withSettings}</b></p>
+    ${anDistTable("Темы", d.themes)}
+    ${anDistTable("Язык", d.langs)}
+    ${anDistTable("Старт-состояние", d.startStates)}
+    ${anTogglesTable(d.toggles)}
+  `;
+  c.querySelectorAll('input[name="an-base"]').forEach((r) =>
+    r.addEventListener("change", () => {
+      state.analyticsBase = r.value;
+      renderAnalytics();
+    }),
+  );
 }
 
 // ─────────────────────── реклама ───────────────────────

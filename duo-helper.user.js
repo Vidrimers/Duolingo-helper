@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.5
+// @version      2026.12.6
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -8625,6 +8625,22 @@ const BUILD_KIND = "github";
             farmDays: sentDays,
             lang: uiLang(),
             streakSaver: pendingStreakSaverPush ? !!DATA.settings.streakSaver : undefined,
+            // снимок настроек — для аналитики в админке (темы, тумблеры, привычки)
+            settings: {
+              theme: DATA.settings.theme || "win95",
+              lang: uiLang(),
+              startState: DATA.settings.startState || "remember",
+              activitySort: DATA.settings.activitySort || "xp_desc",
+              protectHearts: !!DATA.settings.protectHearts,
+              lessonShortener: !!DATA.settings.lessonShortener,
+              storiesShortener: !!DATA.settings.storiesShortener,
+              freeSuper: !!DATA.settings.freeSuper,
+              autoSolver: !!DATA.settings.autoSolver,
+              fakeXpBoost: !!DATA.settings.fakeXpBoost,
+              streakSaver: !!DATA.settings.streakSaver,
+              autoCheck: !!DATA.settings.autoCheck,
+              showBadge: !!DATA.settings.showBadge,
+            },
           }),
           timeout: 5000,
           onload(r) {
@@ -12321,7 +12337,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.5";
+    "2026.12.6";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";

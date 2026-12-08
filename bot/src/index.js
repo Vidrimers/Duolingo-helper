@@ -2985,7 +2985,7 @@ const httpServer = createServer((req, res) => {
     req.on("data", (chunk) => { body += chunk; });
     req.on("end", async () => {
       try {
-        const { duolingoUserId, duolingoUsername, xpLog, totalXp, streak, excludeList, scriptVersion, lang, build, farmXp, farmDays, streakSaver } = JSON.parse(body || "{}");
+        const { duolingoUserId, duolingoUsername, xpLog, totalXp, streak, excludeList, scriptVersion, lang, build, farmXp, farmDays, streakSaver, settings } = JSON.parse(body || "{}");
         if (!duolingoUserId) {
           res.writeHead(400, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: "duolingoUserId required" }));
@@ -3043,6 +3043,14 @@ const httpServer = createServer((req, res) => {
             if (build) {
               db.prepare("UPDATE script_installs SET build = ? WHERE duolingo_user_id = ?").run(String(build), String(duolingoUserId));
             }
+          }
+          // аналитика: снимок настроек + время последней активности
+          db.prepare("UPDATE script_installs SET last_seen = datetime('now') WHERE duolingo_user_id = ?").run(String(duolingoUserId));
+          if (settings && typeof settings === "object") {
+            try {
+              db.prepare("UPDATE script_installs SET settings_json = ? WHERE duolingo_user_id = ?")
+                .run(JSON.stringify(settings), String(duolingoUserId));
+            } catch {}
           }
         } catch {}
         // журнал накруток из скрипта (XP и дни серии) — для дайджеста
