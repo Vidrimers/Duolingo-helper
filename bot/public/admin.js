@@ -808,6 +808,9 @@ function openCreativeEdit(c) {
     <label>Ссылка<input id="a-link" value="${esc(c ? c.link : "")}" placeholder="https://…"></label>
     <label>Текст кнопки<input id="a-link-label" value="${esc(c ? c.linkLabel : "")}" placeholder="Открыть"></label>
     <label>Картинка (квадрат)<input id="a-img" type="file" accept="image/*"></label>
+    <div id="a-img-preview" class="ad-img-preview">
+      ${c && c.imageDataUrl ? `<img src="${c.imageDataUrl}" alt="">` : '<span class="muted">нет картинки</span>'}
+    </div>
     <div class="row">
       <label>Старт<input id="a-start" type="date" value="${esc(c ? c.startDate : new Date().toISOString().slice(0, 10))}"></label>
       <label>Дней<input id="a-days" type="number" min="1" value="${c ? c.days : 7}"></label>
@@ -819,6 +822,17 @@ function openCreativeEdit(c) {
     </div>
     <div id="a-msg" class="msg"></div>`);
   $("#a-cancel").addEventListener("click", () => ov.remove());
+  // живое превью выбранного файла
+  $("#a-img").addEventListener("change", () => {
+    const file = $("#a-img").files[0];
+    const box = $("#a-img-preview");
+    if (!file) return;
+    const fr = new FileReader();
+    fr.onload = () => {
+      box.innerHTML = `<img src="${fr.result}" alt="">`;
+    };
+    fr.readAsDataURL(file);
+  });
   $("#a-save").addEventListener("click", async () => {
     const title = $("#a-title").value.trim();
     if (!title) {
