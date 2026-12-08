@@ -1000,6 +1000,28 @@ async function handleApi(req, res, url) {
           pct: withSettings ? Math.round((on / withSettings) * 1000) / 10 : 0,
         };
       });
+    // «не показывать сутки»: активные и последние
+    let snoozes = { active: 0, total: 0, recent: [] };
+    try {
+      const nowTs = Date.now();
+      const all = db
+        .prepare("SELECT duolingo_user_id, until_ts FROM ad_snoozes ORDER BY until_ts DESC")
+        .all();
+      snoozes.total = all.length;
+      snoozes.active = all.filter((r) => Number(r.until_ts) > nowTs).length;
+      snoozes.recent = all.slice(0, 10).map((r) => {
+        let username = "";
+        try {
+          const u = db.prepare("SELECT username FROM script_installs WHERE duolingo_user_id = ?").get(String(r.duolingo_user_id));
+          username = (u && u.username) || "";
+        } catch {}
+        return {
+          duolingoUserId: String(r.duolingo_user_id),
+          username,
+          until: Number(r.until_ts) || 0,
+        };
+      });
+    } catch {}
     json(res, 200, {
       base,
       total,
@@ -1007,6 +1029,7 @@ async function handleApi(req, res, url) {
       themes: dist("theme"),
       langs: dist("lang"),
       startStates: dist("startState"),
+      snoozes,
       toggles: toggles([
         "protectHearts",
         "lessonShortener",

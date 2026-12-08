@@ -1,4 +1,4 @@
-﻿// Админка: вход по одноразовому коду, дальше всё через /admin/api/*.
+// Админка: вход по одноразовому коду, дальше всё через /admin/api/*.
 // Идентичности в клиенте нет — права проверяет только сервер.
 "use strict";
 
@@ -687,6 +687,31 @@ function anTogglesTable(rows) {
     </table>`;
 }
 
+function anSnoozesBlock(s) {
+  const fmtTs = (ts) => {
+    if (!ts) return "—";
+    try {
+      return new Date(Number(ts)).toLocaleString("ru", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    } catch {
+      return "—";
+    }
+  };
+  const rows = (s && s.recent) || [];
+  return `
+    <h4 class="an-h">«Не показывать сутки» (скрыли рекламу)</h4>
+    <p class="muted">Сейчас активно: <b>${(s && s.active) || 0}</b> · всего записей: <b>${(s && s.total) || 0}</b></p>
+    <table class="grid an-table" style="max-width:560px">
+      <thead><tr><th>Пользователь</th><th>Скрыто до</th></tr></thead>
+      <tbody>
+        ${rows.map((r) => `
+          <tr>
+            <td>${r.username ? `<a class="lnk" href="https://www.duolingo.com/profile/${encodeURIComponent(r.username)}" target="_blank" rel="noopener">${esc(r.username)}</a> ` : ""}<span class="mono muted">${esc(r.duolingoUserId)}</span></td>
+            <td>${esc(fmtTs(r.until))}</td>
+          </tr>`).join("") || '<tr><td colspan="2" class="muted">Ещё никто не скрывал.</td></tr>'}
+      </tbody>
+    </table>`;
+}
+
 async function renderAnalytics() {
   const c = content();
   const base = state.analyticsBase || "all";
@@ -713,6 +738,7 @@ async function renderAnalytics() {
     ${anDistTable("Язык", d.langs, AN_LABELS.lang)}
     ${anDistTable("Старт-состояние", d.startStates, AN_LABELS.startState)}
     ${anTogglesTable(d.toggles)}
+    ${anSnoozesBlock(d.snoozes)}
   `;
   c.querySelectorAll('input[name="an-base"]').forEach((r) =>
     r.addEventListener("change", () => {
