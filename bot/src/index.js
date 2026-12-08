@@ -1134,6 +1134,7 @@ function walletIcon(currency) {
   if (c === "TON") return "💠";
   if (c === "USDT" || c === "TRX") return "💵";
   if (c === "BTC") return "₿";
+  if (c === "ETH") return "⟠";
   return "💰";
 }
 
@@ -2319,11 +2320,19 @@ bot.on("callback_query", async (ctx) => {
       const balances = await getAllBalances();
       await safeEdit(ctx, buildBalanceMessage(balances), {
         parse_mode: "HTML",
-        reply_markup: { inline_keyboard: [[{ text: "← В админку", callback_data: "menu_admin" }]] },
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "🔄 Обновить", callback_data: "admin_balance" }, { text: "← В админку", callback_data: "menu_admin" }],
+          ],
+        },
       });
     } catch {
       await safeEdit(ctx, "❌ Ошибка получения балансов. Попробуйте позже.", {
-        reply_markup: { inline_keyboard: [[{ text: "← В админку", callback_data: "menu_admin" }]] },
+        reply_markup: {
+          inline_keyboard: [
+            [{ text: "🔄 Обновить", callback_data: "admin_balance" }, { text: "← В админку", callback_data: "menu_admin" }],
+          ],
+        },
       });
     }
     return;

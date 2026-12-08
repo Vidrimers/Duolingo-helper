@@ -456,9 +456,16 @@ async function renderBalances() {
     `<b>${esc(w.currency)}</b>${w.label ? " · " + esc(w.label) : ""}<div class="sub mono" title="${esc(w.address)}">${esc(w.address)}</div>`,
     w.balance == null ? "—" : fmtBal(w.balance, w.currency),
   ]);
-  c.innerHTML = rows.length
-    ? `<table class="grid"><tbody>${rows.map(([n, v]) => `<tr><td>${n}</td><td><b>${v}</b></td></tr>`).join("")}</tbody></table>`
-    : '<p class="muted">Кошельки не настроены.</p>';
+  c.innerHTML = `
+    <div class="wallets-head">
+      <p class="muted">Балансы по всем кошелькам из базы.</p>
+      <button id="bal-refresh" class="primary">🔄 Обновить</button>
+    </div>
+    ${rows.length
+      ? `<table class="grid"><tbody>${rows.map(([n, v]) => `<tr><td>${n}</td><td><b>${v}</b></td></tr>`).join("")}</tbody></table>`
+      : '<p class="muted">Кошельки не настроены.</p>'}`;
+  const btn = $("#bal-refresh");
+  if (btn) btn.addEventListener("click", () => renderBalances());
 }
 
 // ─────────────────────── кошельки ───────────────────────
@@ -592,6 +599,7 @@ function openWalletEdit(w, list) {
       <option value="TON"></option>
       <option value="USDT"></option>
       <option value="BTC"></option>
+      <option value="ETH"></option>
       <option value="TRX"></option>
     </datalist>
     <label>Адрес<input id="w-address" class="mono" value="${esc(w ? w.address : "")}" spellcheck="false"></label>

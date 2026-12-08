@@ -205,6 +205,17 @@ export async function fetchBalance(currency, address) {
       const b = Number(d && d.balance);
       return Number.isFinite(b) ? b / 1000000000 : null;
     }
+    if (cur === "ETH") {
+      // публичный JSON-RPC (без ключа)
+      const res = await fetch("https://ethereum.publicnode.com", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getBalance", params: [address, "latest"] }),
+      });
+      const d = await res.json();
+      const b = parseInt(d && d.result, 16);
+      return Number.isFinite(b) ? b / 1e18 : null;
+    }
     if (cur === "USDT") {
       const param = tronAddressToParam(address);
       if (!param) return null;
