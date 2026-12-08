@@ -768,7 +768,11 @@ async function renderAdCreatives(root) {
     <div class="ad-grid">
       ${list.map((c) => `
         <div class="ad-card" data-id="${c.id}">
-          <div class="ad-img">${c.imageDataUrl ? `<img src="${c.imageDataUrl}" alt="">` : "<span class='muted'>нет картинки</span>"}</div>
+          <div class="ad-img">${
+            c.hasImage
+              ? `<img data-adimg="${c.id}" src="/admin/api/ads/image?id=${c.id}" alt="">`
+              : "<span class='muted'>нет картинки</span>"
+          }</div>
           <div class="ad-meta">
             <b>${esc(c.title)}</b>
             <div class="sub">${esc(c.descRu) || "—"}</div>
@@ -816,7 +820,7 @@ function openCreativeEdit(c) {
     <label>Текст кнопки (EN)<input id="a-link-label-en" value="${esc(c ? c.linkLabelEn : "")}" placeholder="Open"></label>
     <label>Картинка (квадрат)<input id="a-img" type="file" accept="image/*"></label>
     <div id="a-img-preview" class="ad-img-preview">
-      ${c && c.imageDataUrl ? `<img src="${c.imageDataUrl}" alt="">` : '<span class="muted">нет картинки</span>'}
+      ${c && c.hasImage ? `<img data-adimg="${c.id}" src="/admin/api/ads/image?id=${c.id}" alt="">` : '<span class="muted">нет картинки</span>'}
     </div>
     <div class="row">
       <label>Старт<input id="a-start" type="date" value="${esc(c ? c.startDate : new Date().toISOString().slice(0, 10))}"></label>

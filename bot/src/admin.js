@@ -802,12 +802,43 @@ async function handleApi(req, res, url) {
   }
 
   // ── реклама: креативы, таргетинг, цены, заявки на отключение ──
+  // список БЕЗ base64 — иначе тяжёлый JSON роняет ответ
   if (req.method === "GET" && url.pathname === "/admin/api/ads/creatives") {
     const items = listCreatives().map((c) => ({
       ...c,
-      imageDataUrl: creativeImageDataUrl(c.imageFile),
+      hasImage: !!c.imageFile,
     }));
-    json(res, 200, { creatives: items });
+    json(res, 200, { creatives: items, count: items.length });
+    return;
+  }
+
+  // картинка креатива отдельным запросом (сырые байты для <img src>)
+  if (req.method === "GET" && url.pathname === "/admin/api/ads/image") {
+    const id = Number(url.searchParams.get("id"));
+    const c = getCreative(id);
+    if (!c || !c.imageFile) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const dataUrl = creativeImageDataUrl(c.imageFile);
+    if (!dataUrl) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const m = /^data:([^;]+);base64,(.+)$/.exec(dataUrl);
+    if (!m) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    const buf = Buffer.from(m[2], "base64");
+    res.writeHead(200, {
+      "Content-Type": m[1],
+      "Cache-Control": "private, max-age=300",
+    });
+    res.end(buf);
     return;
   }
 
@@ -833,7 +864,7 @@ async function handleApi(req, res, url) {
       return;
     }
     saveImageFromBody(id, body.imageDataUrl);
-    json(res, 200, { ok: true, id, creative: { ...getCreative(id), imageDataUrl: creativeImageDataUrl(getCreative(id).imageFile) } });
+    json(res, 200, { ok: true, id });
     return;
   }
 
@@ -845,7 +876,7 @@ async function handleApi(req, res, url) {
     }
     const ok = updateCreative(body.id, body);
     if (ok && body.imageDataUrl) saveImageFromBody(body.id, body.imageDataUrl);
-    json(res, ok ? 200 : 404, ok ? { ok: true, creative: { ...getCreative(body.id), imageDataUrl: creativeImageDataUrl(getCreative(body.id).imageFile) } } : { error: "not_found" });
+    json(res, ok ? 200 : 404, ok ? { ok: true } : { error: "not_found" });
     return;
   }
 

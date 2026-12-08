@@ -194,7 +194,17 @@ export function getCreative(id) {
 
 export function listCreatives() {
   try {
-    return db.prepare("SELECT * FROM ad_creatives ORDER BY id DESC").all().map(creativeDto);
+    return db
+      .prepare("SELECT * FROM ad_creatives ORDER BY id DESC")
+      .all()
+      .map((r) => {
+        try {
+          return creativeDto(r);
+        } catch {
+          return null;
+        }
+      })
+      .filter(Boolean);
   } catch {
     return [];
   }
@@ -417,13 +427,18 @@ function inTargetList(duolingoUserId) {
 
 function isCreativeLive(c, now = new Date()) {
   if (!Number(c.active)) return false;
-  const start = c.start_date ? new Date(c.start_date + "T00:00:00") : null;
+  const start = String(c.start_date || "").slice(0, 10);
   const days = Number(c.days) > 0 ? Number(c.days) : 7;
-  if (start) {
-    const end = new Date(start.getTime() + days * 24 * 3600 * 1000);
-    if (now < start || now >= end) return false;
-  }
-  return true;
+  if (!start) return true;
+  // сравниваем даты по календарю (без TZ-сдвигов); конец — через N дней от полудня старта
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const today = y + "-" + m + "-" + d;
+  if (today < start) return false;
+  const startDate = new Date(start + "T12:00:00");
+  const end = new Date(startDate.getTime() + days * 24 * 3600 * 1000);
+  return now < end;
 }
 
 /**
