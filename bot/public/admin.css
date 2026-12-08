@@ -201,8 +201,7 @@ button:disabled { opacity: .55; cursor: default; }
 }
 .ad-img {
   width: 100%;
-  aspect-ratio: 1;
-  max-height: 160px;
+  height: 140px;
   background: #f0f3f6;
   border-radius: 4px;
   display: flex;
