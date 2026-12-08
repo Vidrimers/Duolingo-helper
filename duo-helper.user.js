@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.6
+// @version      2026.12.7
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -2806,6 +2806,9 @@ const BUILD_KIND = "github";
             .dh-select-option.locked {
                 opacity: 0.55;
             }
+            .dh-select-option.locked::before {
+                content: "🔒 ";
+            }
             .dh-modal.dh-theme-vista .dh-select {
                 background: rgba(255,255,255,0.4);
                 border-color: rgba(120,160,210,0.35);
@@ -5187,12 +5190,12 @@ const BUILD_KIND = "github";
                             <div class="dh-select-option" data-theme="xp">WinXP</div>
                             <div class="dh-select-option" data-theme="vista">Vista</div>
                             <div class="dh-select-option" data-theme="win11">Win11</div>
-                            <div class="dh-select-option locked" data-theme="m3l" data-premium="1">🔒 Material 3 Light</div>
-                            <div class="dh-select-option locked" data-theme="m3d" data-premium="1">🔒 Material 3 Dark</div>
-                            <div class="dh-select-option locked" data-theme="macos" data-premium="1">🔒 MacOS</div>
-                            <div class="dh-select-option locked" data-theme="iosold" data-premium="1">🔒 iOS old</div>
-                            <div class="dh-select-option locked" data-theme="glass" data-premium="1">🔒 iOS Liquid Glass</div>
-                            <div class="dh-select-option locked" data-theme="dmd" data-premium="1">🔒 Die my Darling</div>
+                            <div class="dh-select-option locked" data-theme="m3l" data-premium="1">Material 3 Light</div>
+                            <div class="dh-select-option locked" data-theme="m3d" data-premium="1">Material 3 Dark</div>
+                            <div class="dh-select-option locked" data-theme="macos" data-premium="1">MacOS</div>
+                            <div class="dh-select-option locked" data-theme="iosold" data-premium="1">iOS old</div>
+                            <div class="dh-select-option locked" data-theme="glass" data-premium="1">iOS Liquid Glass</div>
+                            <div class="dh-select-option locked" data-theme="dmd" data-premium="1">Die my Darling</div>
                         </div>
                     </div>
                 </div>
@@ -12337,7 +12340,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.6";
+    "2026.12.7";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";
@@ -13239,6 +13242,8 @@ function savePage() {
       els.setTheme.addEventListener("click", (e) => {
         e.stopPropagation();
         els.setTheme.classList.toggle("open");
+        // обновляем 🔒 — могли оплатить после прошлой проверки
+        if (els.setTheme.classList.contains("open")) syncThemeLocks().catch(() => {});
       });
       if (els.setThemeOpts && els.setThemeOpts.length) {
         els.setThemeOpts.forEach((opt) => {
@@ -13908,6 +13913,19 @@ function savePage() {
     return true;
   }
 
+  /** Снять/поставить 🔒 на премиум-темах по факту доната. */
+  async function syncThemeLocks() {
+    const supported = await hasProjectSupport();
+    try {
+      if (els.setThemeOpts && els.setThemeOpts.length) {
+        els.setThemeOpts.forEach((o) => {
+          if (o.dataset.premium === "1") o.classList.toggle("locked", !supported);
+        });
+      }
+    } catch {}
+    return supported;
+  }
+
   /** true, если донат уже был; иначе показывает paywall и false. */
   async function ensureCloudSupport() {
     const ok = await hasProjectSupport();
@@ -14192,19 +14210,17 @@ function savePage() {
     // стартовое состояние окна
     applyStartState();
 
-    // премиум-тема без доната — откат на Win95 (после проверки)
+    // премиум-тема без доната — откат на Win95 (после проверки); 🔒 снимаем, если донат есть
     try {
       const PREMIUM_THEMES = ["m3l", "m3d", "macos", "iosold", "glass", "dmd"];
       const curTheme = DATA.settings.theme || "win95";
-      if (PREMIUM_THEMES.includes(curTheme)) {
-        hasProjectSupport().then((ok) => {
-          if (!ok && DATA.settings.theme === curTheme) {
-            DATA.settings.theme = "win95";
-            saveData();
-            applyTheme();
-          }
-        });
-      }
+      syncThemeLocks().then((ok) => {
+        if (!ok && PREMIUM_THEMES.includes(curTheme) && DATA.settings.theme === curTheme) {
+          DATA.settings.theme = "win95";
+          saveData();
+          applyTheme();
+        }
+      });
     } catch {}
 
     // продолжение автопрактики после перезагрузки страницы
