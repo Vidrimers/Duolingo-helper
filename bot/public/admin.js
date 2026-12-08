@@ -734,7 +734,7 @@ const ADS_TABS = [
 
 async function renderAds() {
   const c = content();
-  const tabs = ADS_TABS.map(([k, label]) => `<button class="tab ${state.adsTab === k ? "active" : ""}" data-ads-tab="${k}">${label}</button>`).join("");
+  const tabs = ADS_TABS.map(([k, label]) => `<button class="atab ${state.adsTab === k ? "active" : ""}" data-ads-tab="${k}">${label}</button>`).join("");
   c.innerHTML = `<h3 class="sec-h">Реклама</h3><nav class="ads-tabs">${tabs}</nav><div id="ads-body"><p class="muted">Загрузка…</p></div>`;
   c.querySelectorAll("[data-ads-tab]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -743,6 +743,7 @@ async function renderAds() {
     }),
   );
   const body = $("#ads-body");
+  if (!body) return;
   if (state.adsTab === "creatives") return renderAdCreatives(body);
   if (state.adsTab === "targets") return renderAdTargets(body);
   if (state.adsTab === "prices") return renderAdPrices(body);
@@ -754,6 +755,10 @@ async function renderAdCreatives(root) {
   root.innerHTML = '<p class="muted">Загружаю креативы…</p>';
   const d = await api("/admin/api/ads/creatives");
   if (d.unauthorized) return show("login");
+  if (d.error) {
+    root.innerHTML = '<p class="msg error">Не удалось загрузить креативы: ' + esc(d.error) + "</p>";
+    return;
+  }
   const list = d.creatives || [];
   root.innerHTML = `
     <div class="wallets-head">
@@ -778,7 +783,8 @@ async function renderAdCreatives(root) {
           </div>
         </div>`).join("") || '<p class="muted">Креативов нет.</p>'}
     </div>`;
-  $("#ad-add").addEventListener("click", () => openCreativeEdit(null));
+  const addBtn = $("#ad-add");
+  if (addBtn) addBtn.addEventListener("click", () => openCreativeEdit(null));
   root.querySelectorAll("[data-adact]").forEach((b) =>
     b.addEventListener("click", async () => {
       const id = Number(b.dataset.id);
@@ -806,7 +812,8 @@ function openCreativeEdit(c) {
     <label>Описание (RU)<textarea id="a-ru" rows="2">${esc(c ? c.descRu : "")}</textarea></label>
     <label>Описание (EN)<textarea id="a-en" rows="2">${esc(c ? c.descEn : "")}</textarea></label>
     <label>Ссылка<input id="a-link" value="${esc(c ? c.link : "")}" placeholder="https://…"></label>
-    <label>Текст кнопки<input id="a-link-label" value="${esc(c ? c.linkLabel : "")}" placeholder="Открыть"></label>
+    <label>Текст кнопки (RU)<input id="a-link-label-ru" value="${esc(c ? (c.linkLabelRu || c.linkLabel) : "")}" placeholder="Открыть"></label>
+    <label>Текст кнопки (EN)<input id="a-link-label-en" value="${esc(c ? c.linkLabelEn : "")}" placeholder="Open"></label>
     <label>Картинка (квадрат)<input id="a-img" type="file" accept="image/*"></label>
     <div id="a-img-preview" class="ad-img-preview">
       ${c && c.imageDataUrl ? `<img src="${c.imageDataUrl}" alt="">` : '<span class="muted">нет картинки</span>'}
@@ -855,7 +862,8 @@ function openCreativeEdit(c) {
       descRu: $("#a-ru").value.trim(),
       descEn: $("#a-en").value.trim(),
       link: $("#a-link").value.trim(),
-      linkLabel: $("#a-link-label").value.trim(),
+      linkLabelRu: $("#a-link-label-ru").value.trim(),
+      linkLabelEn: $("#a-link-label-en").value.trim(),
       startDate: $("#a-start").value,
       days: Number($("#a-days").value) || 7,
       active: $("#a-active").checked,
@@ -1467,9 +1475,9 @@ document.addEventListener("click", (e) => {
     render();
     return;
   }
-  const tab = e.target.closest(".tab");
+  const tab = e.target.closest("#tabs .tab");
   if (tab) {
-    document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
+    document.querySelectorAll("#tabs .tab").forEach((x) => x.classList.remove("active"));
     tab.classList.add("active");
     state.tab = tab.dataset.tab;
     state.page = 1;

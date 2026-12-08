@@ -47,6 +47,13 @@ try {
     created_at TEXT DEFAULT (datetime('now'))
   )`);
 } catch {}
+// миграция: текст кнопки на двух языках
+try {
+  db.exec(`ALTER TABLE ad_creatives ADD COLUMN link_label_ru TEXT DEFAULT ''`);
+} catch {}
+try {
+  db.exec(`ALTER TABLE ad_creatives ADD COLUMN link_label_en TEXT DEFAULT ''`);
+} catch {}
 try {
   db.exec(`CREATE TABLE IF NOT EXISTS ad_targets (
     duolingo_user_id TEXT PRIMARY KEY,
@@ -106,6 +113,8 @@ function creativeDto(r) {
     descEn: r.desc_en || "",
     link: r.link || "",
     linkLabel: r.link_label || "",
+    linkLabelRu: r.link_label_ru || "",
+    linkLabelEn: r.link_label_en || "",
     imageFile: r.image_file || "",
     active: !!Number(r.active),
     startDate: r.start_date || "",
@@ -118,7 +127,7 @@ export function addCreative(data) {
   try {
     const r = db
       .prepare(
-        "INSERT INTO ad_creatives (title, desc_ru, desc_en, link, link_label, image_file, active, start_date, days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO ad_creatives (title, desc_ru, desc_en, link, link_label, link_label_ru, link_label_en, image_file, active, start_date, days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .run(
         data.title || "",
@@ -126,6 +135,8 @@ export function addCreative(data) {
         data.descEn || "",
         data.link || "",
         data.linkLabel || "",
+        data.linkLabelRu || "",
+        data.linkLabelEn || "",
         data.imageFile || "",
         data.active === false ? 0 : 1,
         data.startDate || new Date().toISOString().slice(0, 10),
@@ -142,13 +153,15 @@ export function updateCreative(id, data) {
     const c = db.prepare("SELECT * FROM ad_creatives WHERE id = ?").get(Number(id));
     if (!c) return false;
     db.prepare(
-      "UPDATE ad_creatives SET title = ?, desc_ru = ?, desc_en = ?, link = ?, link_label = ?, image_file = ?, active = ?, start_date = ?, days = ? WHERE id = ?",
+      "UPDATE ad_creatives SET title = ?, desc_ru = ?, desc_en = ?, link = ?, link_label = ?, link_label_ru = ?, link_label_en = ?, image_file = ?, active = ?, start_date = ?, days = ? WHERE id = ?",
     ).run(
       data.title != null ? data.title : c.title,
       data.descRu != null ? data.descRu : c.desc_ru,
       data.descEn != null ? data.descEn : c.desc_en,
       data.link != null ? data.link : c.link,
       data.linkLabel != null ? data.linkLabel : c.link_label,
+      data.linkLabelRu != null ? data.linkLabelRu : c.link_label_ru,
+      data.linkLabelEn != null ? data.linkLabelEn : c.link_label_en,
       data.imageFile != null ? data.imageFile : c.image_file,
       data.active != null ? (data.active ? 1 : 0) : c.active,
       data.startDate != null ? data.startDate : c.start_date,
@@ -430,12 +443,13 @@ export function getAdForUser(duolingoUserId, lang = "ru") {
     if (!live.length) return null;
     const c = live[Math.floor(Math.random() * live.length)];
     const dto = creativeDto(c);
+    const labelByLang = (lang === "en" ? dto.linkLabelEn : dto.linkLabelRu) || dto.linkLabelRu || dto.linkLabelEn || dto.linkLabel;
     return {
       id: dto.id,
       title: dto.title,
       desc: (lang === "en" ? dto.descEn : dto.descRu) || dto.descRu || dto.descEn,
       link: dto.link,
-      linkLabel: dto.linkLabel,
+      linkLabel: labelByLang,
       imageDataUrl: creativeImageDataUrl(dto.imageFile),
     };
   } catch {

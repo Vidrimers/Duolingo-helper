@@ -63,7 +63,7 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 дней
 const CODE_TTL_MS = 5 * 60 * 1000; // 5 минут
 const LOGIN_WINDOW_MS = 10 * 60 * 1000; // окно rate-limit
 const LOGIN_MAX_ATTEMPTS = 5; // попыток на окно
-const BODY_LIMIT = 1024 * 1024;
+const BODY_LIMIT = 3 * 1024 * 1024;
 const COOKIE_NAME = "dh_admin";
 
 const sha256 = (s) => createHash("sha256").update(String(s)).digest("hex");

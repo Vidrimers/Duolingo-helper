@@ -173,13 +173,14 @@ button:disabled { opacity: .55; cursor: default; }
   margin-bottom: 12px;
   flex-wrap: wrap;
 }
-.ads-tabs .tab {
+.ads-tabs .atab {
   padding: 5px 10px;
   border: 1px solid #c9d1d9;
   background: #fff;
   cursor: pointer;
+  font: inherit;
 }
-.ads-tabs .tab.active {
+.ads-tabs .atab.active {
   background: #1b5e9e;
   color: #fff;
   border-color: #1b5e9e;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.7
+// @version      2026.12.8
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -622,6 +622,11 @@ const BUILD_KIND = "github";
       "cloud.needSupportOpen": "Отключить рекламу",
       "cloud.needSupportStatus": "Доступно после поддержки проекта",
       "theme.needSupportText": "Премиум-темы открываются донатом — тем же, что отключает рекламу. Откройте «Отключить рекламу», чтобы увидеть сумму и сделать перевод.",
+      "set.showAds": "Показывать рекламу",
+      "set.showAdsDesc": "Выключить можно после поддержки проекта",
+      "ads.hideNeedSupportText": "Скрыть рекламу можно после доната — того же, что даёт облачные сохранения и премиум-темы. Откройте «Отключить рекламу», чтобы увидеть сумму и сделать перевод.",
+      "ads.turnedOff": "Реклама скрыта",
+      "ads.turnedOn": "Реклама включена",
       // окно, бейдж, футер
       "ui.badgeDefault": "Проверка…",
       "ui.badgeHint": "нажми, чтобы открыть панель",
@@ -1269,6 +1274,11 @@ const BUILD_KIND = "github";
       "cloud.needSupportOpen": "Turn off ads",
       "cloud.needSupportStatus": "Available after supporting the project",
       "theme.needSupportText": "Premium themes unlock with a donation — the same one that turns off ads. Open “Turn off ads” to see the amount and make a transfer.",
+      "set.showAds": "Show ads",
+      "set.showAdsDesc": "Can be turned off after supporting the project",
+      "ads.hideNeedSupportText": "You can hide ads after a donation — the same one that unlocks cloud saves and premium themes. Open “Turn off ads” to see the amount and make a transfer.",
+      "ads.turnedOff": "Ads hidden",
+      "ads.turnedOn": "Ads enabled",
       // window, badge, footer
       "ui.badgeDefault": "Checking…",
       "ui.badgeHint": "click to open the panel",
@@ -1437,6 +1447,7 @@ const BUILD_KIND = "github";
       inactiveDays: 7,
       activitySort: "xp_desc",
       showBadge: true,
+      showAds: true,
       badgePos: "top-right",
       accent: "#58cc02",
       winPos: null,
@@ -2749,6 +2760,82 @@ const BUILD_KIND = "github";
             .dh-adbar.dh-theme-glass {
                 background: rgba(255,255,255,0.82);
                 backdrop-filter: blur(12px);
+            }
+            .dh-adbar.dh-theme-xp {
+                background: #ECE9D8;
+                color: #000;
+                border: 2px solid #0A246A;
+                border-radius: 6px;
+            }
+            .dh-adbar.dh-theme-xp .dh-ad-desc { color: #333; }
+            .dh-adbar.dh-theme-xp .dh-ad-link { background: #3A6EA5; }
+            .dh-adbar.dh-theme-vista {
+                background: rgba(255,255,255,0.92);
+                border: 1px solid #7EB4E2;
+                border-radius: 10px;
+                backdrop-filter: blur(8px);
+            }
+            .dh-adbar.dh-theme-win11 {
+                background: #F3F3F3;
+                color: #1A1A1A;
+                border: 1px solid #E5E5E5;
+                border-radius: 8px;
+            }
+            .dh-adbar.dh-theme-win11 .dh-ad-desc { color: #5A5A5A; }
+            .dh-adbar.dh-theme-win11 .dh-ad-link {
+                background: #0067C0;
+                border-radius: 4px;
+            }
+            .dh-adbar.dh-theme-m3l {
+                background: #FEF7FF;
+                color: #1D1B20;
+                border: 1px solid #E8DEF8;
+                border-radius: 16px;
+            }
+            .dh-adbar.dh-theme-m3l .dh-ad-desc { color: #49454F; }
+            .dh-adbar.dh-theme-m3l .dh-ad-link {
+                background: #6750A4;
+                border-radius: 20px;
+            }
+            .dh-adbar.dh-theme-m3d {
+                background: #141218;
+                color: #E6E0E9;
+                border: 1px solid #49454F;
+                border-radius: 16px;
+            }
+            .dh-adbar.dh-theme-m3d .dh-ad-desc { color: #CAC4D0; }
+            .dh-adbar.dh-theme-m3d .dh-ad-link {
+                background: #D0BCFF;
+                color: #21005D;
+                border-radius: 20px;
+            }
+            .dh-adbar.dh-theme-m3d .dh-ad-x {
+                background: #221F26;
+                color: #CAC4D0;
+                border-color: #49454F;
+            }
+            .dh-adbar.dh-theme-macos {
+                background: rgba(246,246,246,0.95);
+                color: #1D1D1F;
+                border: 1px solid rgba(0,0,0,0.12);
+                border-radius: 12px;
+                box-shadow: 0 8px 28px rgba(0,0,0,0.18);
+            }
+            .dh-adbar.dh-theme-macos .dh-ad-desc { color: #5F5F63; }
+            .dh-adbar.dh-theme-macos .dh-ad-link {
+                background: #0071E3;
+                border-radius: 8px;
+            }
+            .dh-adbar.dh-theme-iosold {
+                background: #F7F7F7;
+                color: #000;
+                border: 1px solid #C8C8CD;
+                border-radius: 10px;
+            }
+            .dh-adbar.dh-theme-iosold .dh-ad-desc { color: #6B6B70; }
+            .dh-adbar.dh-theme-iosold .dh-ad-link {
+                background: #007AFF;
+                border-radius: 8px;
             }
 
             .dh-op-status:empty { display: none; }
@@ -5166,6 +5253,13 @@ const BUILD_KIND = "github";
                 </div>
                 <div class="dh-setting-row">
                     <div class="dh-setting-label">
+                        ${t("set.showAds")}
+                        <small>${t("set.showAdsDesc")}</small>
+                    </div>
+                    <div class="dh-switch" id="dh-set-showads"></div>
+                </div>
+                <div class="dh-setting-row">
+                    <div class="dh-setting-label">
                         ${t("set.startState")}
                         <small>${t("set.startStateDesc")}</small>
                     </div>
@@ -5327,6 +5421,7 @@ const BUILD_KIND = "github";
       copyBtn: modal.querySelector("#dh-copy-btn"),
       setAuto: modal.querySelector("#dh-set-auto"),
       setBadge: modal.querySelector("#dh-set-badge"),
+      setShowAds: modal.querySelector("#dh-set-showads"),
       setOpen: modal.querySelector("#dh-set-open"),
       setStart: modal.querySelector("#dh-set-start"),
       setStartText: modal.querySelector("#dh-set-start .dh-select-text"),
@@ -8262,6 +8357,7 @@ const BUILD_KIND = "github";
     if (els.setInactive) els.setInactive.value = DATA.settings.inactiveDays;
     if (els.setFreeSuper) els.setFreeSuper.classList.toggle("on", !!DATA.settings.freeSuper);
     if (els.setStreakSaver) els.setStreakSaver.classList.toggle("on", !!DATA.settings.streakSaver);
+    if (els.setShowAds) els.setShowAds.classList.toggle("on", DATA.settings.showAds !== false);
   }
 
   /** Обновляет UI после смены аккаунта (тема, позиция, списки). */
@@ -8455,6 +8551,8 @@ const BUILD_KIND = "github";
 
   function maybeShowAd() {
     if (accessBlocked) return;
+    // тумблер «Показывать рекламу» выключен — не мешаем
+    if (DATA.settings && DATA.settings.showAds === false) return;
     const myId = getMyId();
     if (!myId) return;
     GM_xmlhttpRequest({
@@ -12340,7 +12438,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.7";
+    "2026.12.8";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";
@@ -13215,6 +13313,29 @@ function savePage() {
       else onNavigate();
       showToast(DATA.settings.showBadge ? t("tg.badgeOn") : t("tg.badgeOff"));
     });
+
+    if (els.setShowAds) {
+      els.setShowAds.addEventListener("click", async () => {
+        const wantOn = DATA.settings.showAds === false; // клик = переключить
+        if (!wantOn) {
+          // выключить рекламу — только с донатом (как облако/темы)
+          const ok = await hasProjectSupport();
+          if (!ok) {
+            showSupportPaywall(t("ads.hideNeedSupportText"));
+            return;
+          }
+          DATA.settings.showAds = false;
+          hideAdBar();
+          showToast(t("ads.turnedOff"));
+        } else {
+          DATA.settings.showAds = true;
+          showToast(t("ads.turnedOn"));
+          try { maybeShowAd(); } catch {}
+        }
+        saveData();
+        syncSwitches();
+      });
+    }
 
     if (els.setStart) {
       els.setStart.addEventListener("click", (e) => {
