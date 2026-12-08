@@ -760,7 +760,8 @@ async function renderAdCreatives(root) {
     return;
   }
   const list = d.creatives || [];
-  root.innerHTML = `
+  try {
+    root.innerHTML = `
     <div class="wallets-head">
       <p class="muted">Квадратная картинка, название, описание RU/EN, ссылка. Срок: старт + N дней.</p>
       <button id="ad-add" class="primary">+ Креатив</button>
@@ -788,6 +789,10 @@ async function renderAdCreatives(root) {
           </div>
         </div>`).join("") || '<p class="muted">Креативов нет.</p>'}
     </div>`;
+  } catch (e) {
+    root.innerHTML = '<p class="msg error">Ошибка отрисовки: ' + esc(String(e && e.message || e)) + "</p>";
+    return;
+  }
   const addBtn = $("#ad-add");
   if (addBtn) addBtn.addEventListener("click", () => openCreativeEdit(null));
   root.querySelectorAll("[data-adact]").forEach((b) =>
