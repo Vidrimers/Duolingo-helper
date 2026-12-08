@@ -3207,7 +3207,8 @@ const httpServer = createServer((req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     const where = url.searchParams.get("where") || "script";
     const list = listWallets(where === "tg" || where === "ad_removal" ? where : "script");
-    Promise.all(list.map(async (w) => ({ ...w, qr: await walletQr(w.address) })))
+    // note — только для админа, наружу не отдаём
+    Promise.all(list.map(async ({ note, ...w }) => ({ ...w, qr: await walletQr(w.address) })))
       .then((withQr) => {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok: true, wallets: withQr }));

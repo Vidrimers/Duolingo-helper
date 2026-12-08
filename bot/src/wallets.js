@@ -37,6 +37,10 @@ try {
     created_at TEXT DEFAULT (datetime('now'))
   )`);
 } catch {}
+// миграция: заметка для админа (только в веб-админке)
+try {
+  db.exec(`ALTER TABLE wallets ADD COLUMN note TEXT DEFAULT ''`);
+} catch {}
 
 /** Разовая запись старых кошельков (например из .env), если таблица пуста. */
 export function ensureWalletsSeeded(seed) {
@@ -77,6 +81,7 @@ export function listWallets(where) {
       currency: r.currency,
       address: r.address,
       label: r.label || "",
+      note: r.note || "",
       sortOrder: Number(r.sort_order) || 0,
       showTg: !!Number(r.show_tg),
       showScript: !!Number(r.show_script),
@@ -87,13 +92,13 @@ export function listWallets(where) {
   }
 }
 
-export function addWallet({ currency, address, label = "" }) {
+export function addWallet({ currency, address, label = "", note = "" }) {
   if (!currency || !address) return null;
   try {
     const max = db.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM wallets").get().m;
     const r = db
-      .prepare("INSERT INTO wallets (currency, address, label, sort_order) VALUES (?, ?, ?, ?)")
-      .run(String(currency).toUpperCase(), String(address), label, Number(max) + 1);
+      .prepare("INSERT INTO wallets (currency, address, label, note, sort_order) VALUES (?, ?, ?, ?, ?)")
+      .run(String(currency).toUpperCase(), String(address), label, note, Number(max) + 1);
     return Number(r.lastInsertRowid);
   } catch {
     return null;
@@ -108,13 +113,14 @@ export function updateWallet(id, patch) {
       currency: patch.currency != null ? String(patch.currency).toUpperCase() : w.currency,
       address: patch.address != null ? String(patch.address) : w.address,
       label: patch.label != null ? String(patch.label) : w.label,
+      note: patch.note != null ? String(patch.note) : w.note,
       show_tg: patch.showTg != null ? (patch.showTg ? 1 : 0) : w.show_tg,
       show_script: patch.showScript != null ? (patch.showScript ? 1 : 0) : w.show_script,
       show_ad_removal: patch.showAdRemoval != null ? (patch.showAdRemoval ? 1 : 0) : w.show_ad_removal,
     };
     db.prepare(
-      "UPDATE wallets SET currency = ?, address = ?, label = ?, show_tg = ?, show_script = ?, show_ad_removal = ? WHERE id = ?",
-    ).run(next.currency, next.address, next.label, next.show_tg, next.show_script, next.show_ad_removal, Number(id));
+      "UPDATE wallets SET currency = ?, address = ?, label = ?, note = ?, show_tg = ?, show_script = ?, show_ad_removal = ? WHERE id = ?",
+    ).run(next.currency, next.address, next.label, next.note, next.show_tg, next.show_script, next.show_ad_removal, Number(id));
     return true;
   } catch {
     return false;

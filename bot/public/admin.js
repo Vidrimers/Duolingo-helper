@@ -481,6 +481,7 @@ function walletRowHtml(w, i, total) {
       <div class="sub mono" title="${esc(w.address)}">${esc(w.address)}</div>
     </td>
     <td>${esc(w.label) || '<span class="muted">—</span>'}</td>
+    <td class="c-note" title="${esc(w.note)}">${esc(w.note) || '<span class="muted">—</span>'}</td>
     <td class="c-act"><label class="row tight" title="Показывать в Telegram"><input type="checkbox" data-wact="showTg" data-id="${w.id}" ${w.showTg ? "checked" : ""}></label></td>
     <td class="c-act"><label class="row tight" title="Показывать в скрипте"><input type="checkbox" data-wact="showScript" data-id="${w.id}" ${w.showScript ? "checked" : ""}></label></td>
     <td class="c-act"><label class="row tight" title="Показывать при оплате отключения рекламы"><input type="checkbox" data-wact="showAdRemoval" data-id="${w.id}" ${w.showAdRemoval ? "checked" : ""}></label></td>
@@ -512,13 +513,14 @@ async function renderWallets() {
         <th title="Порядок">↕</th>
         <th>Валюта / адрес</th>
         <th>Подпись</th>
+        <th>Заметка</th>
         <th title="Telegram">Тг</th>
         <th title="Скрипт">Скрипт</th>
         <th title="Оплата отключения рекламы">Оплата</th>
         <th></th>
       </tr></thead>
       <tbody id="w-body">
-        ${list.map((w, i) => walletRowHtml(w, i, list.length)).join("") || '<tr><td colspan="7" class="muted">Кошельков нет — добавьте первый.</td></tr>'}
+        ${list.map((w, i) => walletRowHtml(w, i, list.length)).join("") || '<tr><td colspan="8" class="muted">Кошельков нет — добавьте первый.</td></tr>'}
       </tbody>
     </table>`;
 
@@ -604,6 +606,7 @@ function openWalletEdit(w, list) {
     </datalist>
     <label>Адрес<input id="w-address" class="mono" value="${esc(w ? w.address : "")}" spellcheck="false"></label>
     <label>Подпись<input id="w-label" value="${esc(w ? w.label : "")}" placeholder="Например: USDT (TRC-20)"></label>
+    <label>Заметка (только в админке)<input id="w-note" value="${esc(w ? w.note : "")}" placeholder="Например: основной кошелёк"></label>
     <div class="modal-act">
       <button id="w-cancel">Отмена</button>
       <button id="w-save" class="primary">${isNew ? "Добавить" : "Сохранить"}</button>
@@ -620,8 +623,8 @@ function openWalletEdit(w, list) {
       return;
     }
     const r = isNew
-      ? await api("/admin/api/wallets/add", { method: "POST", body: JSON.stringify({ currency, address, label }) })
-      : await api("/admin/api/wallets/update", { method: "POST", body: JSON.stringify({ id: w.id, currency, address, label }) });
+      ? await api("/admin/api/wallets/add", { method: "POST", body: JSON.stringify({ currency, address, label, note: $("#w-note").value.trim() }) })
+      : await api("/admin/api/wallets/update", { method: "POST", body: JSON.stringify({ id: w.id, currency, address, label, note: $("#w-note").value.trim() }) });
     if (r.ok) {
       ov.remove();
       renderWallets();
