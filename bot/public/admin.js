@@ -450,11 +450,12 @@ async function renderBalances() {
     c.innerHTML = '<p class="msg error">Ошибка получения балансов. Попробуйте позже.</p>';
     return;
   }
-  const b = d.balances || {};
-  const rows = [];
-  if ("kaspa" in b) rows.push(["💎 Kaspa", fmtBal(b.kaspa, "KAS")]);
-  if ("ton" in b) rows.push(["💠 TON", fmtBal(b.ton, "TON")]);
-  if ("usdt" in b) rows.push(["💵 USDT (TRC-20)", fmtBal(b.usdt, "USDT")]);
+  // список кошельков из БД: [{currency, address, label, balance}]
+  const list = Array.isArray(d.balances) ? d.balances : [];
+  const rows = list.map((w) => [
+    `<b>${esc(w.currency)}</b>${w.label ? " · " + esc(w.label) : ""}<div class="sub mono" title="${esc(w.address)}">${esc(w.address)}</div>`,
+    w.balance == null ? "—" : fmtBal(w.balance, w.currency),
+  ]);
   c.innerHTML = rows.length
     ? `<table class="grid"><tbody>${rows.map(([n, v]) => `<tr><td>${n}</td><td><b>${v}</b></td></tr>`).join("")}</tbody></table>`
     : '<p class="muted">Кошельки не настроены.</p>';

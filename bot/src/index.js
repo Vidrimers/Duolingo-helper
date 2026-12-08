@@ -6,7 +6,7 @@ import db from "./db.js";
 import { encryptJWT, decryptJWT } from "./crypto.js";
 import { t, userLang, fmtNum, fmtSigned } from "./i18n.js";
 import { initAdmin, handleAdmin, createLoginCode, revokeAllSessions } from "./admin.js";
-import { ensureWalletsSeeded, listWallets, walletQr } from "./wallets.js";
+import { ensureWalletsSeeded, listWallets, walletQr, fetchAllBalances } from "./wallets.js";
 import {
   getAdForUser,
   snoozeAds,
@@ -1098,11 +1098,8 @@ async function getUsdtBalance(address) {
 }
 
 async function getAllBalances() {
-  const balances = {};
-  if (config.kaspaAddress) balances.kaspa = await getKaspaBalance(config.kaspaAddress).catch(() => null);
-  if (config.tonAddress) balances.ton = await getTonBalance(config.tonAddress).catch(() => null);
-  if (config.usdtAddress) balances.usdt = await getUsdtBalance(config.usdtAddress).catch(() => null);
-  return balances;
+  // все кошельки из БД (порядок и состав — как в админке)
+  return fetchAllBalances();
 }
 
 function fmtBalance(balance, currency) {
@@ -1113,10 +1110,13 @@ function fmtBalance(balance, currency) {
 
 function buildBalanceMessage(balances) {
   let msg = "💰 <b>Баланс кошельков:</b>\n\n";
-  if (config.kaspaAddress) msg += `💎 <b>Kaspa:</b> ${fmtBalance(balances.kaspa, "KAS")}\n`;
-  if (config.tonAddress) msg += `💠 <b>TON:</b> ${fmtBalance(balances.ton, "TON")}\n`;
-  if (config.usdtAddress) msg += `💵 <b>USDT:</b> ${fmtBalance(balances.usdt, "USDT")}\n`;
-  if (!config.kaspaAddress && !config.tonAddress && !config.usdtAddress) msg += "ℹ️ Кошельки не настроены";
+  const list = Array.isArray(balances) ? balances : [];
+  if (!list.length) {
+    return msg + "ℹ️ Кошельки не настроены";
+  }
+  for (const b of list) {
+    msg += `${walletIcon(b.currency)} <b>${b.label || b.currency}:</b> ${fmtBalance(b.balance, b.currency)}\n`;
+  }
   return msg;
 }
 
