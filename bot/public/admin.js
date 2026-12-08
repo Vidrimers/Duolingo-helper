@@ -625,11 +625,21 @@ function openWalletEdit(w, list) {
 
 // ─────────────────────── аналитика ───────────────────────
 
+const AN_LABELS = {
+  theme: {
+    win95: "Win95", xp: "WinXP", vista: "Vista", win11: "Win11",
+    m3l: "Material 3 Light", m3d: "Material 3 Dark", macos: "MacOS",
+    iosold: "iOS old", glass: "iOS Liquid Glass", dmd: "Die my Darling",
+  },
+  lang: { ru: "Русский", en: "English" },
+  startState: { remember: "Запоминать", closed: "Закрыто", min: "Свёрнуто", open: "Открыто" },
+};
+
 function anBar(pct) {
   return `<div class="an-bar"><div class="an-fill" style="width:${Math.min(100, pct)}%"></div></div>`;
 }
 
-function anDistTable(title, rows) {
+function anDistTable(title, rows, labels) {
   return `
     <h4 class="an-h">${title}</h4>
     <table class="grid an-table">
@@ -638,7 +648,7 @@ function anDistTable(title, rows) {
         ${rows.map((r) => `
           <tr>
             <td></td>
-            <td>${esc(r.value)}</td>
+            <td>${esc((labels && labels[r.value]) || r.value)}</td>
             <td>${r.count}</td>
             <td><b>${r.pct}%</b></td>
             <td style="width:40%">${anBar(r.pct)}</td>
@@ -698,9 +708,9 @@ async function renderAnalytics() {
       </div>
     </div>
     <p class="muted">Всего в базе: <b>${d.total}</b> · со снимком настроек: <b>${d.withSettings}</b></p>
-    ${anDistTable("Темы", d.themes)}
-    ${anDistTable("Язык", d.langs)}
-    ${anDistTable("Старт-состояние", d.startStates)}
+    ${anDistTable("Темы", d.themes, AN_LABELS.theme)}
+    ${anDistTable("Язык", d.langs, AN_LABELS.lang)}
+    ${anDistTable("Старт-состояние", d.startStates, AN_LABELS.startState)}
     ${anTogglesTable(d.toggles)}
   `;
   c.querySelectorAll('input[name="an-base"]').forEach((r) =>
