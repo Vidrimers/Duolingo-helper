@@ -16,6 +16,9 @@ import {
   removeAdsFor,
   confirmAdRemoval,
   isAdRemoved,
+  countImpression,
+  countClick,
+  getCreative,
 } from "./ads.js";
 import {
   onPaymentDetected,
@@ -3229,8 +3232,25 @@ const httpServer = createServer((req, res) => {
     }
     const lang = url.searchParams.get("lang") === "en" ? "en" : "ru";
     const ad = getAdForUser(duoId, lang);
+    if (ad && ad.id) countImpression(ad.id);
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, ad }));
+    return;
+  }
+
+  // клик по рекламе: +1 счётчик и редирект на ссылку креатива
+  if (req.method === "GET" && req.url.startsWith("/api/ads/go")) {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const id = Number(url.searchParams.get("id"));
+    const c = id ? getCreative(id) : null;
+    if (!c || !c.link) {
+      res.writeHead(302, { Location: "https://www.duolingo.com/" });
+      res.end();
+      return;
+    }
+    countClick(id);
+    res.writeHead(302, { Location: c.link });
+    res.end();
     return;
   }
 

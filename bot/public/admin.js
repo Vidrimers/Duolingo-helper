@@ -779,6 +779,7 @@ async function renderAdCreatives(root) {
             <div class="sub">${esc(c.descEn) || "—"}</div>
             <div class="sub mono">${esc(c.link) || "—"}</div>
             <div class="sub">${c.active ? "🟢" : "⚪"} ${esc(c.startDate)} + ${c.days} дн.</div>
+            <div class="sub">👁 ${c.impressions || 0} · 👆 ${c.clicks || 0}</div>
           </div>
           <div class="c-act">
             <button class="mini" data-adact="edit" data-id="${c.id}" title="Редактировать">✏️</button>

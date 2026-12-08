@@ -54,6 +54,13 @@ try {
 try {
   db.exec(`ALTER TABLE ad_creatives ADD COLUMN link_label_en TEXT DEFAULT ''`);
 } catch {}
+// миграция: счётчики показов и кликов
+try {
+  db.exec(`ALTER TABLE ad_creatives ADD COLUMN impressions INTEGER DEFAULT 0`);
+} catch {}
+try {
+  db.exec(`ALTER TABLE ad_creatives ADD COLUMN clicks INTEGER DEFAULT 0`);
+} catch {}
 try {
   db.exec(`CREATE TABLE IF NOT EXISTS ad_targets (
     duolingo_user_id TEXT PRIMARY KEY,
@@ -119,6 +126,8 @@ function creativeDto(r) {
     active: !!Number(r.active),
     startDate: r.start_date || "",
     days: Number(r.days) || 0,
+    impressions: Number(r.impressions) || 0,
+    clicks: Number(r.clicks) || 0,
     createdAt: r.created_at || "",
   };
 }
@@ -177,6 +186,26 @@ export function updateCreative(id, data) {
 export function deleteCreative(id) {
   try {
     db.prepare("DELETE FROM ad_creatives WHERE id = ?").run(Number(id));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** +1 показ (выдача пользователю). */
+export function countImpression(id) {
+  try {
+    db.prepare("UPDATE ad_creatives SET impressions = COALESCE(impressions, 0) + 1 WHERE id = ?").run(Number(id));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** +1 клик по ссылке креатива. */
+export function countClick(id) {
+  try {
+    db.prepare("UPDATE ad_creatives SET clicks = COALESCE(clicks, 0) + 1 WHERE id = ?").run(Number(id));
     return true;
   } catch {
     return false;
