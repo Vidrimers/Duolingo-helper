@@ -10,7 +10,7 @@
 //  - токен сессии хранится в БД только в виде sha256.
 
 import { createHash, randomBytes } from "crypto";
-import { readFileSync, existsSync } from "fs";
+import { readFileSync, existsSync, statSync } from "fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import db from "./db.js";
@@ -1390,7 +1390,17 @@ export function handleAdmin(req, res) {
   const p = url.pathname.replace(/\/+$/, "") || "/";
 
   if (p === "/admin" && req.method === "GET") {
-    serveFile(res, "admin.html", "text/html; charset=utf-8");
+    // версия ?v= от mtime скриптов — иначе браузеры (Firefox) держат старый JS
+    let html = readFileSync(path.join(PUBLIC_DIR, "admin.html"), "utf8");
+    try {
+      const v = String(statSync(path.join(PUBLIC_DIR, "admin.js")).mtimeMs);
+      html = html.replace(/\?v=[^"]+/g, "?v=" + v);
+    } catch {}
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store, max-age=0",
+    });
+    res.end(html);
     return;
   }
   if (p === "/admin/assets/admin.css" && req.method === "GET") {
