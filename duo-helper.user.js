@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.10
+// @version      2026.12.11
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -8562,8 +8562,19 @@ const BUILD_KIND = "github";
   // ========== РЕКЛАМА (модалка снизу, контент с сервера) ==========
   function hideAdBar() {
     try {
-      const n = document.getElementById("dh-adbar");
-      if (n) n.remove();
+      // плашка может жить в Shadow DOM панели — document.getElementById её не видит
+      const hosts = [
+        document.getElementById(HOST_ID),
+        document.documentElement,
+      ].filter(Boolean);
+      for (const h of hosts) {
+        const scopes = [h.shadowRoot, h];
+        for (const s of scopes) {
+          if (!s || !s.querySelector) continue;
+          const n = s.querySelector("#dh-adbar");
+          if (n) n.remove();
+        }
+      }
     } catch {}
   }
 
@@ -12456,7 +12467,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.10";
+    "2026.12.11";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";
