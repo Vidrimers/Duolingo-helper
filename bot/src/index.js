@@ -3210,7 +3210,25 @@ const httpServer = createServer((req, res) => {
     return;
   }
 
-  // === РЕКЛАМА (выдача креатива скрипту, скрытие, заявки на отключение) ===
+  // === РЕКЛАМА ===
+  // клик по рекламе: +1 счётчик и редирект на ссылку креатива
+  // (ДО общего /api/ads — иначе тот перехватит /api/ads/go)
+  if (req.method === "GET" && req.url.startsWith("/api/ads/go")) {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    const id = Number(url.searchParams.get("id"));
+    const c = id ? getCreative(id) : null;
+    if (!c || !c.link) {
+      res.writeHead(302, { Location: "https://www.duolingo.com/" });
+      res.end();
+      return;
+    }
+    countClick(id);
+    res.writeHead(302, { Location: c.link });
+    res.end();
+    return;
+  }
+
+  // выдача креатива скрипту, цены
   if (req.method === "GET" && req.url.startsWith("/api/ads")) {
     const url = new URL(req.url, `http://${req.headers.host}`);
     // цены на отключение — без пользователя
@@ -3235,22 +3253,6 @@ const httpServer = createServer((req, res) => {
     if (ad && ad.id) countImpression(ad.id);
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, ad }));
-    return;
-  }
-
-  // клик по рекламе: +1 счётчик и редирект на ссылку креатива
-  if (req.method === "GET" && req.url.startsWith("/api/ads/go")) {
-    const url = new URL(req.url, `http://${req.headers.host}`);
-    const id = Number(url.searchParams.get("id"));
-    const c = id ? getCreative(id) : null;
-    if (!c || !c.link) {
-      res.writeHead(302, { Location: "https://www.duolingo.com/" });
-      res.end();
-      return;
-    }
-    countClick(id);
-    res.writeHead(302, { Location: c.link });
-    res.end();
     return;
   }
 
