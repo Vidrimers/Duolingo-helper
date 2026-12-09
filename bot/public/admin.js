@@ -790,18 +790,25 @@ async function renderAds() {
 
 async function renderAdCreatives(root) {
   root.innerHTML = '<p class="muted">Загружаю креативы…</p>';
-  const d = await api("/admin/api/ads/creatives");
-  if (d.unauthorized) return show("login");
+  const [d, ds] = await Promise.all([api("/admin/api/ads/creatives"), api("/admin/api/ads/settings")]);
+  if (d.unauthorized || ds.unauthorized) return show("login");
   if (d.error) {
     root.innerHTML = '<p class="msg error">Не удалось загрузить креативы: ' + esc(d.error) + "</p>";
     return;
   }
   const list = d.creatives || [];
+  const rot = ds || { rotate: false, rotateSec: 10 };
   try {
     root.innerHTML = `
     <div class="wallets-head">
       <p class="muted">Квадратная картинка, название, описание RU/EN, ссылка. Срок: старт + N дней.</p>
       <button id="ad-add" class="primary">+ Креатив</button>
+    </div>
+    <div class="row" style="gap:12px;align-items:center;margin:8px 0 12px;padding:8px 10px;border:1px solid #e3e8ed;border-radius:6px;background:#fafbfc">
+      <label class="row tight"><input type="checkbox" id="ad-rotate" ${rot.rotate ? "checked" : ""}> Автосмена</label>
+      <label class="row tight" style="gap:6px">Секунд <input id="ad-rotate-sec" type="number" min="3" max="300" value="${rot.rotateSec || 10}" style="width:70px"></label>
+      <button id="ad-rotate-save">Сохранить</button>
+      <span class="muted" id="ad-rotate-msg"></span>
     </div>
     <div class="cr-grid">
       ${list.map((c) => `
@@ -832,6 +839,18 @@ async function renderAdCreatives(root) {
   }
   const addBtn = $("#ad-add");
   if (addBtn) addBtn.addEventListener("click", () => openCreativeEdit(null));
+  const rotSave = $("#ad-rotate-save");
+  if (rotSave) rotSave.addEventListener("click", async () => {
+    const r = await api("/admin/api/ads/settings", {
+      method: "POST",
+      body: JSON.stringify({
+        rotate: $("#ad-rotate").checked,
+        rotateSec: Number($("#ad-rotate-sec").value) || 10,
+      }),
+    });
+    const msg = $("#ad-rotate-msg");
+    if (msg) msg.textContent = r.ok ? "✓ сохранено" : "ошибка";
+  });
   root.querySelectorAll("[data-adact]").forEach((b) =>
     b.addEventListener("click", async () => {
       const id = Number(b.dataset.id);

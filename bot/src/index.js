@@ -9,6 +9,8 @@ import { initAdmin, handleAdmin, createLoginCode, revokeAllSessions } from "./ad
 import { ensureWalletsSeeded, listWallets, walletQr, fetchAllBalances } from "./wallets.js";
 import {
   getAdForUser,
+  getAdsForUser,
+  getAdRotateSettings,
   snoozeAds,
   requestAdRemoval,
   listPrices,
@@ -3259,10 +3261,33 @@ const httpServer = createServer((req, res) => {
       return;
     }
     const lang = url.searchParams.get("lang") === "en" ? "en" : "ru";
-    const ad = getAdForUser(duoId, lang);
-    if (ad && ad.id) countImpression(ad.id);
+    const ads = getAdsForUser(duoId, lang);
+    const rot = getAdRotateSettings();
+    if (ads.length && rot.rotate) {
+      // ротация: показ каждого креатива скрипт отметит через /api/ads/impression
+    } else if (ads.length) {
+      countImpression(ads[0].id);
+    }
     res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ ok: true, ad }));
+    res.end(JSON.stringify({ ok: true, ads, rotate: rot.rotate, rotateSec: rot.rotateSec }));
+    return;
+  }
+
+  // +1 показ при ротации (вызов скрипта при смене креатива)
+  if (req.method === "POST" && req.url === "/api/ads/impression") {
+    let body = "";
+    req.on("data", (chunk) => { body += chunk; });
+    req.on("end", () => {
+      try {
+        const { id } = JSON.parse(body || "{}");
+        if (id) countImpression(id);
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+      } catch {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: true }));
+      }
+    });
     return;
   }
 

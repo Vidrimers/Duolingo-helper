@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.11
+// @version      2026.12.12
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -8560,8 +8560,12 @@ const BUILD_KIND = "github";
   }
 
   // ========== РЕКЛАМА (модалка снизу, контент с сервера) ==========
+  let adRotateTimer = 0;
+
   function hideAdBar() {
     try {
+      clearInterval(adRotateTimer);
+      adRotateTimer = 0;
       // плашка может жить в Shadow DOM панели — document.getElementById её не видит
       const hosts = [
         document.getElementById(HOST_ID),
@@ -8596,27 +8600,34 @@ const BUILD_KIND = "github";
             return;
           }
           const d = JSON.parse(r.responseText || "null");
-          const ad = d && d.ad;
-          if (!ad || !ad.title) return;
-          renderAdBar(ad);
+          const ads = (d && d.ads) || [];
+          if (!ads.length) return;
+          renderAdBar(ads, !!(d && d.rotate), Number(d && d.rotateSec) || 10);
         } catch {}
       },
     });
   }
 
-  function renderAdBar(ad) {
+  function countAdImpression(id) {
+    if (!id) return;
+    GM_xmlhttpRequest({
+      method: "POST",
+      url: BOT_API + "/api/ads/impression",
+      headers: { "content-type": "application/json" },
+      data: JSON.stringify({ id: Number(id) }),
+      timeout: 5000,
+    });
+  }
+
+  function renderAdBar(ads, rotate, rotateSec) {
     hideAdBar();
     const host = document.getElementById(HOST_ID) || document.documentElement;
     const shadowRoot = host.shadowRoot || host;
     const bar = document.createElement("div");
     bar.id = "dh-adbar";
     bar.className = "dh-adbar dh-theme-" + ((DATA.settings && DATA.settings.theme) || "win95");
-    const imgHtml = ad.imageDataUrl
-      ? `<img class="dh-ad-img" src="${ad.imageDataUrl}" alt="">`
-      : `<div class="dh-ad-img"></div>`;
-    const linkLabel = ad.linkLabel || t("ad.open");
     bar.innerHTML = `
-      ${imgHtml}
+      <div class="dh-ad-img"></div>
       <div class="dh-ad-body">
         <div class="dh-ad-title"></div>
         <div class="dh-ad-desc"></div>
@@ -8626,12 +8637,29 @@ const BUILD_KIND = "github";
         <button class="dh-ad-x" data-ad="skip">✕</button>
       </div>
       <button class="dh-ad-snooze" data-ad="snooze"></button>`;
-    bar.querySelector(".dh-ad-title").textContent = String(ad.title || "");
-    bar.querySelector(".dh-ad-desc").textContent = String(ad.desc || "");
-    const link = bar.querySelector(".dh-ad-link");
-    link.textContent = String(linkLabel);
-    // через /api/ads/go — так считаем клики
-    link.href = ad.id ? BOT_API + "/api/ads/go?id=" + Number(ad.id) : String(ad.link || "#");
+
+    let idx = 0;
+    function showAd(i) {
+      const ad = ads[i];
+      if (!ad) return;
+      const imgBox = bar.querySelector(".dh-ad-img");
+      if (ad.imageDataUrl) {
+        imgBox.innerHTML = "";
+        const img = document.createElement("img");
+        img.alt = "";
+        img.src = ad.imageDataUrl;
+        imgBox.appendChild(img);
+      } else {
+        imgBox.innerHTML = "";
+      }
+      bar.querySelector(".dh-ad-title").textContent = String(ad.title || "");
+      bar.querySelector(".dh-ad-desc").textContent = String(ad.desc || "");
+      const link = bar.querySelector(".dh-ad-link");
+      link.textContent = String(ad.linkLabel || t("ad.open"));
+      link.href = ad.id ? BOT_API + "/api/ads/go?id=" + Number(ad.id) : String(ad.link || "#");
+      countAdImpression(ad.id);
+    }
+
     const skipBtn = bar.querySelector('[data-ad="skip"]');
     const snoozeBtn = bar.querySelector('[data-ad="snooze"]');
     skipBtn.title = t("ad.skip");
@@ -8656,6 +8684,21 @@ const BUILD_KIND = "github";
     });
     if (shadowRoot !== document.documentElement) shadowRoot.appendChild(bar);
     else document.documentElement.appendChild(bar);
+
+    showAd(0);
+    // автосмена креативов внутри плашки
+    if (rotate && ads.length > 1) {
+      const sec = Math.max(3, Math.min(300, rotateSec || 10));
+      adRotateTimer = setInterval(() => {
+        if (!bar.isConnected) {
+          clearInterval(adRotateTimer);
+          adRotateTimer = 0;
+          return;
+        }
+        idx = (idx + 1) % ads.length;
+        showAd(idx);
+      }, sec * 1000);
+    }
   }
 
   function myIdSafe() {
@@ -12467,7 +12510,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.11";
+    "2026.12.12";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";

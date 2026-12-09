@@ -288,6 +288,34 @@ export function setTargetMode(mode) {
   }
 }
 
+// ─── автосмена креативов в плашке ───
+
+export function getAdRotateSettings() {
+  try {
+    const on = db.prepare("SELECT value FROM ad_settings WHERE key = 'rotate'").get();
+    const sec = db.prepare("SELECT value FROM ad_settings WHERE key = 'rotate_sec'").get();
+    const seconds = Math.max(3, Math.min(300, Number(sec && sec.value) || 10));
+    return { rotate: !!(on && on.value === "1"), rotateSec: seconds };
+  } catch {
+    return { rotate: false, rotateSec: 10 };
+  }
+}
+
+export function setAdRotateSettings({ rotate, rotateSec }) {
+  try {
+    if (rotate != null) {
+      db.prepare("INSERT OR REPLACE INTO ad_settings (key, value) VALUES ('rotate', ?)").run(rotate ? "1" : "0");
+    }
+    if (rotateSec != null && Number.isFinite(Number(rotateSec))) {
+      const sec = Math.max(3, Math.min(300, Number(rotateSec)));
+      db.prepare("INSERT OR REPLACE INTO ad_settings (key, value) VALUES ('rotate_sec', ?)").run(String(sec));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function listTargets() {
   try {
     return db.prepare("SELECT duolingo_user_id, created_at FROM ad_targets ORDER BY created_at DESC").all()
@@ -471,32 +499,42 @@ function isCreativeLive(c, now = new Date()) {
 }
 
 /**
+ * Все живые креативы для пользователя (для ротации).
+ * lang: "ru" | "en" — выбирает описание.
+ */
+export function getAdsForUser(duolingoUserId, lang = "ru") {
+  try {
+    if (!duolingoUserId) return [];
+    if (isAdRemoved(duolingoUserId)) return [];
+    if (isSnoozed(duolingoUserId)) return [];
+    const mode = getTargetMode();
+    const listed = inTargetList(duolingoUserId);
+    if (mode === "include" && !listed) return [];
+    if (mode === "exclude" && listed) return [];
+    const live = db.prepare("SELECT * FROM ad_creatives").all().filter((c) => isCreativeLive(c));
+    return live.map((c) => {
+      const dto = creativeDto(c);
+      const labelByLang = (lang === "en" ? dto.linkLabelEn : dto.linkLabelRu) || dto.linkLabelRu || dto.linkLabelEn || dto.linkLabel;
+      return {
+        id: dto.id,
+        title: dto.title,
+        desc: (lang === "en" ? dto.descEn : dto.descRu) || dto.descRu || dto.descEn,
+        link: dto.link,
+        linkLabel: labelByLang,
+        imageDataUrl: creativeImageDataUrl(dto.imageFile),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
  * Реклама для пользователя: null — если показывать нечего.
  * lang: "ru" | "en" — выбирает описание.
  */
 export function getAdForUser(duolingoUserId, lang = "ru") {
-  try {
-    if (!duolingoUserId) return null;
-    if (isAdRemoved(duolingoUserId)) return null;
-    if (isSnoozed(duolingoUserId)) return null;
-    const mode = getTargetMode();
-    const listed = inTargetList(duolingoUserId);
-    if (mode === "include" && !listed) return null;
-    if (mode === "exclude" && listed) return null;
-    const live = db.prepare("SELECT * FROM ad_creatives").all().filter((c) => isCreativeLive(c));
-    if (!live.length) return null;
-    const c = live[Math.floor(Math.random() * live.length)];
-    const dto = creativeDto(c);
-    const labelByLang = (lang === "en" ? dto.linkLabelEn : dto.linkLabelRu) || dto.linkLabelRu || dto.linkLabelEn || dto.linkLabel;
-    return {
-      id: dto.id,
-      title: dto.title,
-      desc: (lang === "en" ? dto.descEn : dto.descRu) || dto.descRu || dto.descEn,
-      link: dto.link,
-      linkLabel: labelByLang,
-      imageDataUrl: creativeImageDataUrl(dto.imageFile),
-    };
-  } catch {
-    return null;
-  }
+  const ads = getAdsForUser(duolingoUserId, lang);
+  if (!ads.length) return null;
+  return ads[Math.floor(Math.random() * ads.length)];
 }

@@ -45,6 +45,8 @@ import {
   removeAdsFor,
   restoreAdsFor,
   isAdRemoved,
+  getAdRotateSettings,
+  setAdRotateSettings,
 } from "./ads.js";
 import { listDonations, confirmDonation, rejectDonation, addDonation, getDonation } from "./donations.js";
 
@@ -809,6 +811,22 @@ async function handleApi(req, res, url) {
       hasImage: !!c.imageFile,
     }));
     json(res, 200, { creatives: items, count: items.length });
+    return;
+  }
+
+  // настройки автосмены креативов
+  if (req.method === "GET" && url.pathname === "/admin/api/ads/settings") {
+    json(res, 200, getAdRotateSettings());
+    return;
+  }
+  if (req.method === "POST" && url.pathname === "/admin/api/ads/settings") {
+    const body = await readBody(req);
+    if (!body) {
+      json(res, 400, { error: "bad_request" });
+      return;
+    }
+    setAdRotateSettings({ rotate: body.rotate, rotateSec: body.rotateSec });
+    json(res, 200, { ok: true, ...getAdRotateSettings() });
     return;
   }
 
