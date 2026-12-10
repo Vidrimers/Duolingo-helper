@@ -25,6 +25,10 @@ const esc = (s) =>
 const fmtDate = (s) => (s ? String(s).replace("T", " ").slice(0, 16) : "—");
 // имена валют приходят с сервера как есть
 const curDisp = (c) => String(c || "");
+const fmtPrice = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Number(n.toPrecision(6)) : v;
+};
 const fmtBal = (v, cur) =>
   v == null
     ? "—"
@@ -1044,7 +1048,7 @@ async function renderAdPrices(root) {
     <table class="grid" style="max-width:420px">
       <thead><tr><th>Валюта</th><th>Цена</th></tr></thead>
       <tbody>
-        ${prices.map((p) => `<tr><td><b>${esc(curDisp(p.currency))}</b></td><td>${p.amount}</td></tr>`).join("") || '<tr><td colspan="2" class="muted">Цены не заданы.</td></tr>'}
+        ${prices.map((p) => `<tr><td><b>${esc(curDisp(p.currency))}</b></td><td>${fmtPrice(p.amount)}</td></tr>`).join("") || '<tr><td colspan="2" class="muted">Цены не заданы.</td></tr>'}
       </tbody>
     </table>
 

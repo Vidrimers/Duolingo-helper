@@ -6,7 +6,7 @@
 
 A userscript for Tampermonkey — an extension for Duolingo with follow-back checking, user tagging and tools for managing friends. A themed window (10 themes), badges on profiles, custom tags.
 
-> Version: 2026.12.15 | Works on `*.duolingo.com`
+> Version: 2026.12.16 | Works on `*.duolingo.com`
 
 ---
 

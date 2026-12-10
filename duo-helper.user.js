@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.15
+// @version      2026.12.16
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -8718,6 +8718,15 @@ const BUILD_KIND = "github";
     }
   }
 
+  // экранирование для вставки в innerHTML (валюта/сумма)
+  function escHtml(s) {
+    return String(s == null ? "" : s)
+      .split(String.fromCharCode(38)).join(String.fromCharCode(38) + "amp;")
+      .split("<").join(String.fromCharCode(38) + "lt;")
+      .split(">").join(String.fromCharCode(38) + "gt;")
+      .split(String.fromCharCode(34)).join(String.fromCharCode(38) + "quot;");
+  }
+
   async function collectStats() {
     const myId = getMyId();
     if (!myId) return;
@@ -11540,13 +11549,33 @@ function savePage() {
       onload(r) {
         try {
           const d = JSON.parse(r.responseText || "null");
-          const prices = (d && d.prices) || [];
-          const box = overlay.querySelector('[data-donate="ads"]');
-          if (!prices.length) {
-            box.innerHTML = `<div class="dh-muted" style="font-size:11px">${t("donate.noPrices")}</div>`;
-            return;
-          }
-          const opts = prices.map((p) => `<option value="${p.currency}">${p.currency} — ${p.amount}</option>`).join("");
+          const allPrices = (d && d.prices) || [];
+          // кошельки «Оплата» грузим первыми — по ним фильтр валют
+          GM_xmlhttpRequest({
+            method: "GET",
+            url: BOT_API + "/api/wallets?where=ad_removal",
+            timeout: 8000,
+            onload(rr) {
+              try {
+                const dd = JSON.parse(rr.responseText || "null");
+                adRemovalWallets = (dd && dd.wallets) || [];
+              } catch {
+                adRemovalWallets = [];
+              }
+              const allow = new Set(adRemovalWallets.map((w) => String(w.currency || "").toUpperCase()));
+              const prices = allow.size
+                ? allPrices.filter((p) => allow.has(String(p.currency || "").toUpperCase()))
+                : allPrices;
+              const fmtAmt = (v) => {
+                const n = Number(v);
+                return Number.isFinite(n) ? Number(n.toPrecision(6)) : v;
+              };
+              const box = overlay.querySelector('[data-donate="ads"]');
+              if (!prices.length) {
+                box.innerHTML = `<div class="dh-muted" style="font-size:11px">${t("donate.noPrices")}</div>`;
+                return;
+              }
+              const opts = prices.map((p) => `<option value="${escHtml(p.currency)}">${escHtml(p.currency)} — ${fmtAmt(p.amount)}</option>`).join("");
           box.innerHTML = `
             <div style="font-size:11px;margin-bottom:6px">${t("donate.removeAdsHint")}</div>
             <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
@@ -11562,7 +11591,7 @@ function savePage() {
             const wallet = adRemovalWallets.find((w) => w.currency === cur);
             pay.innerHTML = `
               <div style="font-size:11px;padding:8px;border:1px dashed rgba(128,128,128,0.35);border-radius:8px">
-                <div><b>${t("donate.price")}:</b> ${price.amount != null ? price.amount : "—"} ${cur}</div>
+                <div><b>${t("donate.price")}:</b> ${price.amount != null ? fmtAmt(price.amount) : "—"} ${escHtml(cur)}</div>
                 ${wallet ? `<div style="word-break:break-all;margin-top:4px"><b>${t("donate.payTo")}:</b> <span data-copy-pay style="cursor:pointer" title="${t("donate.copy")}">${wallet.address}</span></div>` : ""}
                 <div style="margin-top:4px"><b>${t("donate.payCode")}:</b> <span data-copy-code style="cursor:pointer" font-weight:600">${code}</span></div>
                 <div class="dh-muted" style="margin-top:4px;font-size:10px">${t("donate.payNote")}</div>
@@ -11586,24 +11615,12 @@ function savePage() {
               copyAndFlash(el);
             });
           });
-          // кошельки для оплаты отключения
-          GM_xmlhttpRequest({
-            method: "GET",
-            url: BOT_API + "/api/wallets?where=ad_removal",
-            timeout: 8000,
-            onload(rr) {
-              try {
-                const dd = JSON.parse(rr.responseText || "null");
-                adRemovalWallets = (dd && dd.wallets) || [];
-              } catch {
-                adRemovalWallets = [];
-              }
-            },
-          });
-        } catch {
+          },
+        });
+      } catch {
           overlay.querySelector('[data-donate="ads"]').innerHTML =
             `<div class="dh-muted" style="font-size:11px">${t("donate.loadFail")}</div>`;
-        }
+      }
       },
       onerror() {
         overlay.querySelector('[data-donate="ads"]').innerHTML =
@@ -12519,7 +12536,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.15";
+    "2026.12.16";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";

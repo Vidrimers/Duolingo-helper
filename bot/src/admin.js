@@ -884,7 +884,8 @@ async function handleApi(req, res, url) {
     }
     try {
       const rates = await fetchRates();
-      const curs = [...new Set(listWallets().map((w) => String(w.currency || "").toUpperCase()))];
+      // только валюты с галочкой «Оплата» — для остальных цена отключения не нужна
+      const curs = [...new Set(listWallets("ad_removal").map((w) => String(w.currency || "").toUpperCase()))];
       const out = syncPricesFromUsdt(base, rates, curs);
       json(res, 200, { ok: true, prices: out, rates, baseUsdt: base });
     } catch {

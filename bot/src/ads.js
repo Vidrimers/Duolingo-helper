@@ -363,7 +363,7 @@ export function setPriceSyncSettings({ baseUsdt, autosync }) {
 /**
  * Пересчитать цены по курсу: база baseUsdt (USDT) → каждая валюта.
  * rates: { CUR: priceUsd } — цена 1 единицы в USDT.
- * Автосмена перетирает все цены.
+ * USDT = база точно (курс стейбла шумит); остальные округляются.
  */
 export function syncPricesFromUsdt(baseUsdt, rates, currencies) {
   try {
@@ -372,11 +372,18 @@ export function syncPricesFromUsdt(baseUsdt, rates, currencies) {
     const out = [];
     for (const cur of currencies) {
       const c = String(cur || "").toUpperCase();
-      const priceUsd = Number(rates[c]);
-      if (!Number.isFinite(priceUsd) || priceUsd <= 0) continue;
-      const amount = base / priceUsd;
+      let amount;
+      if (c === "USDT") {
+        amount = base;
+      } else {
+        const priceUsd = Number(rates[c]);
+        if (!Number.isFinite(priceUsd) || priceUsd <= 0) continue;
+        amount = base / priceUsd;
+      }
+      // 6 значащих цифр, без хвоста нулей
+      amount = Number(amount.toPrecision(6));
       setPrice(c, amount);
-      out.push({ currency: c, amount, priceUsd });
+      out.push({ currency: c, amount });
     }
     return out;
   } catch {
