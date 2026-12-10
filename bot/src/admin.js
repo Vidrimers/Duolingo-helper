@@ -828,8 +828,10 @@ async function handleApi(req, res, url) {
       json(res, 400, { error: "bad_request" });
       return;
     }
-    setAdRotateSettings({ rotate: body.rotate, rotateSec: body.rotateSec });
-    setPriceSyncSettings({ baseUsdt: body.baseUsdt, autosync: body.autosync });
+    setAdRotateSettings({ rotate: body.rotate, rotateSec: body.rotateSec, snoozeHours: body.snoozeHours });
+    if (body.baseUsdt != null || body.autosync != null) {
+      setPriceSyncSettings({ baseUsdt: body.baseUsdt, autosync: body.autosync });
+    }
     json(res, 200, { ok: true, ...getAdRotateSettings(), ...getPriceSyncSettings() });
     return;
   }

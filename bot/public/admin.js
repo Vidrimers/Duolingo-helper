@@ -712,7 +712,7 @@ function anSnoozesBlock(s) {
   };
   const rows = (s && s.recent) || [];
   return `
-    <h4 class="an-h">«Не показывать сутки» (скрыли рекламу)</h4>
+    <h4 class="an-h">«Не показывать некоторое время» (скрыли рекламу)</h4>
     <p class="muted">Сейчас активно: <b>${(s && s.active) || 0}</b> · всего записей: <b>${(s && s.total) || 0}</b></p>
     <table class="grid an-table" style="max-width:560px">
       <thead><tr><th>Пользователь</th><th>Скрыто до</th></tr></thead>
@@ -810,6 +810,7 @@ async function renderAdCreatives(root) {
     <div class="row" style="gap:12px;align-items:center;margin:8px 0 12px;padding:8px 10px;border:1px solid #e3e8ed;border-radius:6px;background:#fafbfc">
       <label class="row tight"><input type="checkbox" id="ad-rotate" ${rot.rotate ? "checked" : ""}> Автосмена</label>
       <label class="row tight" style="gap:6px">Секунд <input id="ad-rotate-sec" type="number" min="3" max="300" value="${rot.rotateSec || 10}" style="width:70px"></label>
+      <label class="row tight" style="gap:6px">Скрывать на <input id="ad-snooze-h" type="number" min="1" max="720" value="${rot.snoozeHours || 24}" style="width:70px"> ч</label>
       <button id="ad-rotate-save">Сохранить</button>
       <span class="muted" id="ad-rotate-msg"></span>
     </div>
@@ -849,6 +850,7 @@ async function renderAdCreatives(root) {
       body: JSON.stringify({
         rotate: $("#ad-rotate").checked,
         rotateSec: Number($("#ad-rotate-sec").value) || 10,
+        snoozeHours: Number($("#ad-snooze-h").value) || 24,
       }),
     });
     const msg = $("#ad-rotate-msg");

@@ -295,13 +295,13 @@ export function getAdRotateSettings() {
     const on = db.prepare("SELECT value FROM ad_settings WHERE key = 'rotate'").get();
     const sec = db.prepare("SELECT value FROM ad_settings WHERE key = 'rotate_sec'").get();
     const seconds = Math.max(3, Math.min(300, Number(sec && sec.value) || 10));
-    return { rotate: !!(on && on.value === "1"), rotateSec: seconds };
+    return { rotate: !!(on && on.value === "1"), rotateSec: seconds, snoozeHours: getSnoozeHours() };
   } catch {
-    return { rotate: false, rotateSec: 10 };
+    return { rotate: false, rotateSec: 10, snoozeHours: 24 };
   }
 }
 
-export function setAdRotateSettings({ rotate, rotateSec }) {
+export function setAdRotateSettings({ rotate, rotateSec, snoozeHours }) {
   try {
     if (rotate != null) {
       db.prepare("INSERT OR REPLACE INTO ad_settings (key, value) VALUES ('rotate', ?)").run(rotate ? "1" : "0");
@@ -310,9 +310,24 @@ export function setAdRotateSettings({ rotate, rotateSec }) {
       const sec = Math.max(3, Math.min(300, Number(rotateSec)));
       db.prepare("INSERT OR REPLACE INTO ad_settings (key, value) VALUES ('rotate_sec', ?)").run(String(sec));
     }
+    if (snoozeHours != null && Number.isFinite(Number(snoozeHours))) {
+      const h = Math.max(1, Math.min(720, Number(snoozeHours)));
+      db.prepare("INSERT OR REPLACE INTO ad_settings (key, value) VALUES ('snooze_hours', ?)").run(String(h));
+    }
     return true;
   } catch {
     return false;
+  }
+}
+
+/** Сколько часов скрывать рекламу кнопкой «Не показывать некоторое время». */
+export function getSnoozeHours() {
+  try {
+    const r = db.prepare("SELECT value FROM ad_settings WHERE key = 'snooze_hours'").get();
+    const h = Number(r && r.value);
+    return Number.isFinite(h) && h > 0 ? Math.min(720, Math.round(h)) : 24;
+  } catch {
+    return 24;
   }
 }
 

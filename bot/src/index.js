@@ -11,6 +11,7 @@ import {
   getAdForUser,
   getAdsForUser,
   getAdRotateSettings,
+  getSnoozeHours,
   snoozeAds,
   requestAdRemoval,
   listPrices,
@@ -49,7 +50,7 @@ function duoName(duolingoUserId) {
 onAdSnoozed(({ duolingoUserId }) => {
   const uname = duoName(duolingoUserId);
   bot.api.sendMessage(config.adminTgId,
-    `😴 <b>Скрыта реклама на сутки</b>\n\n` +
+    `😴 <b>Скрыта реклама на время</b>\n\n` +
     `👤 <b>${uname}</b>\n` +
     `🆔 <code>${duolingoUserId}</code>\n` +
     `📅 ${new Date().toLocaleString("ru")}`,
@@ -3307,7 +3308,7 @@ const httpServer = createServer((req, res) => {
           res.end(JSON.stringify({ error: "banned" }));
           return;
         }
-        const ok = snoozeAds(duolingoUserId, 24);
+        const ok = snoozeAds(duolingoUserId, getSnoozeHours());
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ ok }));
       } catch (e) {

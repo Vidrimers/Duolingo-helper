@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.14
+// @version      2026.12.15
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -640,7 +640,7 @@ const BUILD_KIND = "github";
       "ui.install": "⬆️ Установить",
       "ui.donate": "Поддержать проект",
       "ui.license": "Лицензия",
-      "ad.snooze": "✕ не показывать сутки",
+      "ad.snooze": "✕ не показывать некоторое время",
       "ad.open": "Открыть",
       "ad.skip": "Закрыть",
       "donate.title": "Поддержать проект",
@@ -1292,7 +1292,7 @@ const BUILD_KIND = "github";
       "ui.install": "⬆️ Install",
       "ui.donate": "Support the project",
       "ui.license": "License",
-      "ad.snooze": "✕ hide for a day",
+      "ad.snooze": "✕ hide for a while",
       "ad.open": "Open",
       "ad.skip": "Close",
       "donate.title": "Support the project",
@@ -12519,7 +12519,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.14";
+    "2026.12.15";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";
