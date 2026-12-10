@@ -316,6 +316,59 @@ export function setAdRotateSettings({ rotate, rotateSec }) {
   }
 }
 
+// ─── база цен в USDT + автосинхронизация ───
+
+export function getPriceSyncSettings() {
+  try {
+    const base = db.prepare("SELECT value FROM ad_settings WHERE key = 'price_base_usdt'").get();
+    const on = db.prepare("SELECT value FROM ad_settings WHERE key = 'price_autosync'").get();
+    return {
+      baseUsdt: Number(base && base.value) || 0,
+      autosync: !!(on && on.value === "1"),
+    };
+  } catch {
+    return { baseUsdt: 0, autosync: false };
+  }
+}
+
+export function setPriceSyncSettings({ baseUsdt, autosync }) {
+  try {
+    if (baseUsdt != null && Number.isFinite(Number(baseUsdt))) {
+      db.prepare("INSERT OR REPLACE INTO ad_settings (key, value) VALUES ('price_base_usdt', ?)").run(String(Math.max(0, Number(baseUsdt))));
+    }
+    if (autosync != null) {
+      db.prepare("INSERT OR REPLACE INTO ad_settings (key, value) VALUES ('price_autosync', ?)").run(autosync ? "1" : "0");
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Пересчитать цены по курсу: база baseUsdt (USDT) → каждая валюта.
+ * rates: { CUR: priceUsd } — цена 1 единицы в USDT.
+ * Автосмена перетирает все цены.
+ */
+export function syncPricesFromUsdt(baseUsdt, rates, currencies) {
+  try {
+    const base = Math.max(0, Number(baseUsdt) || 0);
+    if (!base || !rates) return [];
+    const out = [];
+    for (const cur of currencies) {
+      const c = String(cur || "").toUpperCase();
+      const priceUsd = Number(rates[c]);
+      if (!Number.isFinite(priceUsd) || priceUsd <= 0) continue;
+      const amount = base / priceUsd;
+      setPrice(c, amount);
+      out.push({ currency: c, amount, priceUsd });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export function listTargets() {
   try {
     return db.prepare("SELECT duolingo_user_id, created_at FROM ad_targets ORDER BY created_at DESC").all()

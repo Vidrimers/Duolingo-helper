@@ -47,6 +47,9 @@ import {
   isAdRemoved,
   getAdRotateSettings,
   setAdRotateSettings,
+  getPriceSyncSettings,
+  setPriceSyncSettings,
+  syncPricesFromUsdt,
 } from "./ads.js";
 import { listDonations, confirmDonation, rejectDonation, addDonation, getDonation } from "./donations.js";
 
@@ -816,7 +819,7 @@ async function handleApi(req, res, url) {
 
   // настройки автосмены креативов
   if (req.method === "GET" && url.pathname === "/admin/api/ads/settings") {
-    json(res, 200, getAdRotateSettings());
+    json(res, 200, { ...getAdRotateSettings(), ...getPriceSyncSettings() });
     return;
   }
   if (req.method === "POST" && url.pathname === "/admin/api/ads/settings") {
@@ -826,7 +829,65 @@ async function handleApi(req, res, url) {
       return;
     }
     setAdRotateSettings({ rotate: body.rotate, rotateSec: body.rotateSec });
-    json(res, 200, { ok: true, ...getAdRotateSettings() });
+    setPriceSyncSettings({ baseUsdt: body.baseUsdt, autosync: body.autosync });
+    json(res, 200, { ok: true, ...getAdRotateSettings(), ...getPriceSyncSettings() });
+    return;
+  }
+
+  // курсы валют (CoinGecko, без ключа)
+  const CG_IDS = {
+    TON: "the-open-network",
+    GRAM: "the-open-network",
+    KAS: "kaspa",
+    BTC: "bitcoin",
+    ETH: "ethereum",
+    TRX: "tron",
+    USDT: "tether",
+  };
+  let ratesCache = { at: 0, rates: null };
+
+  async function fetchRates() {
+    if (ratesCache.rates && Date.now() - ratesCache.at < 5 * 60 * 1000) return ratesCache.rates;
+    const ids = [...new Set(Object.values(CG_IDS))].join(",");
+    const res = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids}&vs_currencies=usd`);
+    const d = await res.json();
+    const rates = {};
+    for (const [cur, id] of Object.entries(CG_IDS)) {
+      const v = d && d[id] && d[id].usd;
+      if (Number.isFinite(Number(v))) rates[cur] = Number(v);
+    }
+    ratesCache = { at: Date.now(), rates };
+    return rates;
+  }
+
+  if (req.method === "GET" && url.pathname === "/admin/api/ads/rates") {
+    try {
+      const rates = await fetchRates();
+      const s = getPriceSyncSettings();
+      json(res, 200, { rates, baseUsdt: s.baseUsdt, autosync: s.autosync });
+    } catch {
+      json(res, 500, { error: "rates_failed" });
+    }
+    return;
+  }
+
+  // синхронизация цен от базы в USDT
+  if (req.method === "POST" && url.pathname === "/admin/api/ads/prices/sync") {
+    const body = await readBody(req);
+    const s = getPriceSyncSettings();
+    const base = body && Number.isFinite(Number(body.baseUsdt)) ? Number(body.baseUsdt) : s.baseUsdt;
+    if (!base) {
+      json(res, 400, { error: "no_base" });
+      return;
+    }
+    try {
+      const rates = await fetchRates();
+      const curs = [...new Set(listWallets().map((w) => String(w.currency || "").toUpperCase()))];
+      const out = syncPricesFromUsdt(base, rates, curs);
+      json(res, 200, { ok: true, prices: out, rates, baseUsdt: base });
+    } catch {
+      json(res, 500, { error: "sync_failed" });
+    }
     return;
   }
 

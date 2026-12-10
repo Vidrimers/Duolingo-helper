@@ -23,6 +23,8 @@ const esc = (s) =>
   String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const fmtDate = (s) => (s ? String(s).replace("T", " ").slice(0, 16) : "—");
+// имена валют приходят с сервера как есть
+const curDisp = (c) => String(c || "");
 const fmtBal = (v, cur) =>
   v == null
     ? "—"
@@ -453,8 +455,8 @@ async function renderBalances() {
   // список кошельков из БД: [{currency, address, label, balance}]
   const list = Array.isArray(d.balances) ? d.balances : [];
   const rows = list.map((w) => [
-    `<b>${esc(w.currency)}</b>${w.label ? " · " + esc(w.label) : ""}<div class="sub mono" title="${esc(w.address)}">${esc(w.address)}</div>`,
-    w.balance == null ? "—" : fmtBal(w.balance, w.currency),
+    `<b>${esc(curDisp(w.currency))}</b>${w.label ? " · " + esc(w.label) : ""}<div class="sub mono" title="${esc(w.address)}">${esc(w.address)}</div>`,
+    w.balance == null ? "—" : fmtBal(w.balance, curDisp(w.currency)),
   ]);
   c.innerHTML = `
     <div class="wallets-head">
@@ -477,7 +479,7 @@ function walletRowHtml(w, i, total) {
       <button class="mini" data-wact="down" data-id="${w.id}" title="Ниже" ${i === total - 1 ? "disabled" : ""}>↓</button>
     </td>
     <td class="c-user">
-      <b>${esc(w.currency)}</b>
+      <b>${esc(curDisp(w.currency))}</b>
       <div class="sub mono" title="${esc(w.address)}">${esc(w.address)}</div>
     </td>
     <td>${esc(w.label) || '<span class="muted">—</span>'}</td>
@@ -598,6 +600,7 @@ function openWalletEdit(w, list) {
     <label>Валюта<input id="w-currency" value="${esc(w ? w.currency : "")}" placeholder="USDT / BTC / KAS…" list="w-cur-list"></label>
     <datalist id="w-cur-list">
       <option value="KAS"></option>
+      <option value="GRAM"></option>
       <option value="TON"></option>
       <option value="USDT"></option>
       <option value="BTC"></option>
@@ -989,7 +992,11 @@ async function renderAdTargets(root) {
 
 async function renderAdPrices(root) {
   root.innerHTML = '<p class="muted">Загружаю цены…</p>';
-  const [dp, dw] = await Promise.all([api("/admin/api/ads/prices"), api("/admin/api/wallets")]);
+  const [dp, dw, dr] = await Promise.all([
+    api("/admin/api/ads/prices"),
+    api("/admin/api/wallets"),
+    api("/admin/api/ads/rates"),
+  ]);
   if (dp.unauthorized || dw.unauthorized) return show("login");
   const prices = dp.prices || [];
   // валюты — из кошельков (уникальные, в порядке списка)
@@ -1014,11 +1021,20 @@ async function renderAdPrices(root) {
     const p = prices.find((x) => x.currency === c);
     return p ? p.amount : "";
   };
+  const rates = (dr && dr.rates) || {};
+  const rateOf = (c) => {
+    const v = rates[c === "GRAM" ? "TON" : c] ?? rates[c];
+    return Number.isFinite(Number(v)) ? Number(v) : null;
+  };
+  const baseUsdt = (dr && Number(dr.baseUsdt)) || 0;
+  const autosync = !!(dr && dr.autosync);
+  const fmtRate = (v) => (v == null ? "—" : v >= 1 ? v.toFixed(2) : v.toPrecision(3));
+
   root.innerHTML = `
     <p class="muted">Цена отключения рекламы — по каждой валюте из кошельков.</p>
     <div class="row" style="gap:6px;margin-bottom:10px">
       <select id="p-cur" style="width:auto">
-        ${currencies.map((c) => `<option value="${esc(c)}">${esc(c)}${priceOf(c) !== "" ? " — " + priceOf(c) : ""}</option>`).join("") || '<option value="">—</option>'}
+        ${currencies.map((c) => `<option value="${esc(c)}">${esc(curDisp(c))}${priceOf(c) !== "" ? " — " + priceOf(c) : ""}</option>`).join("") || '<option value="">—</option>'}
       </select>
       <input id="p-amt" type="number" min="0" step="any" placeholder="Сумма" style="width:110px">
       <button id="p-set" class="primary">Задать</button>
@@ -1026,9 +1042,44 @@ async function renderAdPrices(root) {
     <table class="grid" style="max-width:420px">
       <thead><tr><th>Валюта</th><th>Цена</th></tr></thead>
       <tbody>
-        ${prices.map((p) => `<tr><td><b>${esc(p.currency)}</b></td><td>${p.amount}</td></tr>`).join("") || '<tr><td colspan="2" class="muted">Цены не заданы.</td></tr>'}
+        ${prices.map((p) => `<tr><td><b>${esc(curDisp(p.currency))}</b></td><td>${p.amount}</td></tr>`).join("") || '<tr><td colspan="2" class="muted">Цены не заданы.</td></tr>'}
       </tbody>
-    </table>`;
+    </table>
+
+    <h4 class="an-h">Курсы (CoinGecko)</h4>
+    ${dr && dr.error ? '<p class="msg error">Не удалось загрузить курсы.</p>' : `
+    <table class="grid an-table" style="max-width:520px">
+      <thead><tr><th>Валюта</th><th>1 = USDT</th><th>1 USDT =</th></tr></thead>
+      <tbody>
+        ${currencies.map((c) => {
+          const r = rateOf(c);
+          return `<tr>
+            <td><b>${esc(curDisp(c))}</b></td>
+            <td>${fmtRate(r)}</td>
+            <td>${r ? fmtRate(1 / r) : "—"} ${esc(curDisp(c))}</td>
+          </tr>`;
+        }).join("") || '<tr><td colspan="3" class="muted">Нет валют.</td></tr>'}
+      </tbody>
+    </table>
+
+    <h4 class="an-h">Конвертер</h4>
+    <div class="row" style="gap:6px;align-items:center">
+      <input id="cv-amt" type="number" step="any" value="1" style="width:100px">
+      <select id="cv-from" style="width:auto">${currencies.map((c) => `<option value="${esc(c)}">${esc(curDisp(c))}</option>`).join("")}</select>
+      <span>→</span>
+      <select id="cv-to" style="width:auto">${currencies.map((c) => `<option value="${esc(c)}" ${c === "USDT" ? "selected" : ""}>${esc(curDisp(c))}</option>`).join("")}</select>
+      <b id="cv-out">—</b>
+    </div>
+
+    <h4 class="an-h">Автосмена цен от базы в USDT</h4>
+    <div class="row" style="gap:10px;align-items:center;padding:8px 10px;border:1px solid #e3e8ed;border-radius:6px;background:#fafbfc">
+      <label class="row tight">База <input id="p-base" type="number" min="0" step="any" value="${baseUsdt || ""}" style="width:90px"> USDT</label>
+      <label class="row tight"><input type="checkbox" id="p-autosync" ${autosync ? "checked" : ""}> Автосмена (перетирает все цены)</label>
+      <button id="p-sync" class="primary">Синхронизировать</button>
+      <span class="muted" id="p-sync-msg"></span>
+    </div>
+    `}`;
+
   const prefill = () => {
     const c = $("#p-cur").value;
     $("#p-amt").value = priceOf(c);
@@ -1041,6 +1092,54 @@ async function renderAdPrices(root) {
     if (!currency || !Number.isFinite(amount)) return;
     await api("/admin/api/ads/prices", { method: "POST", body: JSON.stringify({ currency, amount }) });
     renderAdPrices(root);
+  });
+
+  // конвертер
+  const convert = () => {
+    const amt = Number($("#cv-amt").value) || 0;
+    const from = $("#cv-from").value;
+    const to = $("#cv-to").value;
+    const rf = rateOf(from);
+    const rt = rateOf(to);
+    const out = $("#cv-out");
+    if (!out) return;
+    if (!rf || !rt) {
+      out.textContent = "курс недоступен";
+      return;
+    }
+    out.textContent = (amt * rf / rt).toFixed(rt >= 1 ? 2 : 6) + " " + curDisp(to);
+  };
+  ["cv-amt", "cv-from", "cv-to"].forEach((id) => {
+    const el = $("#" + id);
+    if (el) {
+      el.addEventListener("input", convert);
+      el.addEventListener("change", convert);
+    }
+  });
+  convert();
+
+  // автосмена / синхронизация
+  const saveSettings = async () => {
+    await api("/admin/api/ads/settings", {
+      method: "POST",
+      body: JSON.stringify({
+        baseUsdt: Number($("#p-base").value) || 0,
+        autosync: $("#p-autosync").checked,
+      }),
+    });
+  };
+  const pAutosync = $("#p-autosync");
+  if (pAutosync) pAutosync.addEventListener("change", saveSettings);
+  const pSync = $("#p-sync");
+  if (pSync) pSync.addEventListener("click", async () => {
+    await saveSettings();
+    const r = await api("/admin/api/ads/prices/sync", {
+      method: "POST",
+      body: JSON.stringify({ baseUsdt: Number($("#p-base").value) || 0 }),
+    });
+    const msg = $("#p-sync-msg");
+    if (msg) msg.textContent = r.ok ? "✓ цены обновлены по курсу" : "ошибка синхронизации";
+    if (r.ok) setTimeout(() => renderAdPrices(root), 600);
   });
 }
 
@@ -1057,7 +1156,7 @@ async function renderAdRequests(root) {
         ${list.map((r) => `<tr>
           <td>${r.id}</td>
           <td class="mono">${esc(r.duolingoUserId)}</td>
-          <td>${esc(r.currency)}</td>
+          <td>${esc(curDisp(r.currency))}</td>
           <td>${r.amount}</td>
           <td>${esc(r.note) || '<span class="muted">—</span>'}</td>
           <td>${esc(r.status)}</td>
@@ -1105,7 +1204,7 @@ async function renderDonations(root) {
           <td>${r.id}</td>
           <td>${r.kind === "ad-removal" ? "откл. рекламы" : "донат"}</td>
           <td class="mono">${esc(r.duolingoUserId) || '<span class="muted">—</span>'}</td>
-          <td>${r.amount} ${esc(r.currency)}</td>
+          <td>${r.amount} ${esc(curDisp(r.currency))}</td>
           <td>${esc(r.source)}</td>
           <td>${esc(r.note) || '<span class="muted">—</span>'}</td>
           <td>${esc(r.status)}</td>

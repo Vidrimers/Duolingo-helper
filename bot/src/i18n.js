@@ -183,7 +183,7 @@ const dicts = {
     "donate.walletMissing": "❌ {label} адрес не настроен",
     "donate.addr": "Адрес кошелька:\n<code>{addr}</code>\n\n📋 Нажмите на адрес, чтобы скопировать\n\n{info}",
     "donate.kaspaInfo": "ℹ️ Kaspa — быстрая и масштабируемая криптовалюта с мгновенными транзакциями",
-    "donate.tonInfo": "ℹ️ TON — блокчейн от создателей Telegram с низкими комиссиями",
+    "donate.tonInfo": "ℹ️ GRAM — монета блокчейна TON (Telegram) с низкими комиссиями",
     "donate.usdtInfo": "⚠️ <b>Важно:</b> используйте только сеть TRON (TRC-20)!\nОтправка через другие сети приведёт к потере средств.",
     // уведомления
     "n.practice": "🔥 <b>Пора позаниматься!</b>\n\nСегодня вы ещё не занимались. Позанимайся либо получи XP, чтобы не потерять серию.",
@@ -388,7 +388,7 @@ const dicts = {
     "donate.walletMissing": "❌ {label} address is not configured",
     "donate.addr": "Wallet address:\n<code>{addr}</code>\n\n📋 Tap the address to copy\n\n{info}",
     "donate.kaspaInfo": "ℹ️ Kaspa — a fast and scalable cryptocurrency with instant transactions",
-    "donate.tonInfo": "ℹ️ TON — a blockchain by the creators of Telegram with low fees",
+    "donate.tonInfo": "ℹ️ GRAM — the native coin of the TON blockchain (Telegram) with low fees",
     "donate.usdtInfo": "⚠️ <b>Important:</b> use the TRON network (TRC-20) only!\nSending via other networks will result in lost funds.",
     // notifications
     "n.practice": "🔥 <b>Time to practice!</b>\n\nYou haven't practiced today. Do a lesson or get XP so you don't lose your streak.",

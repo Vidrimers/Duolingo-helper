@@ -23,6 +23,15 @@
 
 import db from "./db.js";
 
+/**
+ * Показываемое имя валюты.
+ * TON мигрирован в GRAM — оставлено для старых внешних данных.
+ */
+export function currencyDisplay(currency) {
+  const c = String(currency || "").toUpperCase();
+  return c === "TON" ? "GRAM" : c;
+}
+
 // таблица заводится сама — модуль можно переносить в другие проекты
 try {
   db.exec(`CREATE TABLE IF NOT EXISTS wallets (
@@ -49,7 +58,7 @@ export function ensureWalletsSeeded(seed) {
     if (Number(n) > 0 || !seed) return false;
     const rows = [
       ["KAS", seed.kaspaAddress, "Kaspa"],
-      ["TON", seed.tonAddress, "TON"],
+      ["GRAM", seed.tonAddress, "GRAM"],
       ["USDT", seed.usdtAddress, "USDT (TRC-20)"],
       ["BTC", seed.btcAddress, "Bitcoin"],
       ["TRX", seed.trxAddress, "TRON"],
@@ -192,7 +201,7 @@ function tronAddressToParam(addr) {
   return hex.slice(2, 42).padStart(64, "0");
 }
 
-/** Баланс кошелька в единицах валюты (KAS/TON/USDT/BTC/TRX). */
+/** Баланс кошелька в единицах валюты (KAS/GRAM/USDT/BTC/ETH/TRX). */
 export async function fetchBalance(currency, address) {
   const cur = String(currency || "").toUpperCase();
   try {
@@ -202,7 +211,7 @@ export async function fetchBalance(currency, address) {
       const b = parseInt(d.balance, 10);
       return Number.isFinite(b) ? b / 100000000 : null;
     }
-    if (cur === "TON") {
+    if (cur === "TON" || cur === "GRAM") {
       // tonapi.io: GET /v2/accounts/{address} → balance в нанотонах
       const res = await fetch(`${apis.tonApiUrl}/accounts/${encodeURIComponent(address)}`, {
         headers: { accept: "application/json" },

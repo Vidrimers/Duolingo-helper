@@ -210,6 +210,16 @@ try {
 try {
   db.exec(`ALTER TABLE script_installs ADD COLUMN settings_json TEXT`);
 } catch {}
+// миграция: TON переименован в GRAM (ton.org); код валюты в БД — GRAM
+try {
+  db.exec(`UPDATE wallets SET currency = 'GRAM' WHERE currency = 'TON'`);
+} catch {}
+try {
+  db.exec(`UPDATE ad_prices SET currency = 'GRAM' WHERE currency = 'TON'`);
+} catch {}
+try {
+  db.exec(`UPDATE donations SET currency = 'GRAM' WHERE currency = 'TON'`);
+} catch {}
 // миграция: веб-админка — сессии входа (httpOnly cookie) и одноразовые коды
 try {
   db.exec(`CREATE TABLE IF NOT EXISTS admin_sessions (

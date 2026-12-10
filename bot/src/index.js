@@ -6,7 +6,7 @@ import db from "./db.js";
 import { encryptJWT, decryptJWT } from "./crypto.js";
 import { t, userLang, fmtNum, fmtSigned } from "./i18n.js";
 import { initAdmin, handleAdmin, createLoginCode, revokeAllSessions } from "./admin.js";
-import { ensureWalletsSeeded, listWallets, walletQr, fetchAllBalances } from "./wallets.js";
+import { ensureWalletsSeeded, listWallets, walletQr, fetchAllBalances, currencyDisplay } from "./wallets.js";
 import {
   getAdForUser,
   getAdsForUser,
@@ -1120,7 +1120,7 @@ function buildBalanceMessage(balances) {
     return msg + "ℹ️ Кошельки не настроены";
   }
   for (const b of list) {
-    msg += `${walletIcon(b.currency)} <b>${b.label || b.currency}:</b> ${fmtBalance(b.balance, b.currency)}\n`;
+    msg += `${walletIcon(b.currency)} <b>${b.label || currencyDisplay(b.currency)}:</b> ${fmtBalance(b.balance, currencyDisplay(b.currency))}\n`;
   }
   return msg;
 }
@@ -1133,7 +1133,7 @@ function donateMenuText(L) {
 function walletIcon(currency) {
   const c = String(currency || "").toUpperCase();
   if (c === "KAS") return "💎";
-  if (c === "TON") return "💠";
+  if (c === "TON" || c === "GRAM") return "💠";
   if (c === "USDT" || c === "TRX") return "💵";
   if (c === "BTC") return "₿";
   if (c === "ETH") return "⟠";
@@ -1144,7 +1144,7 @@ function donateMenuKeyboard(L) {
   // только кошельки с галочкой «показывать в тг», в порядке из админки
   const rows = [];
   const crypto = listWallets("tg").map((w) => ({
-    text: walletIcon(w.currency) + " " + (w.label || w.currency),
+    text: walletIcon(w.currency) + " " + (w.label || currencyDisplay(w.currency)),
     callback_data: "donate_w_" + w.id,
   }));
   for (let i = 0; i < crypto.length; i += 2) rows.push(crypto.slice(i, i + 2));
@@ -1167,7 +1167,7 @@ function donateAddressView(walletId, L) {
       ? t(L, "donate.usdtInfo")
       : cur === "KAS"
         ? t(L, "donate.kaspaInfo")
-        : cur === "TON"
+        : cur === "TON" || cur === "GRAM"
           ? t(L, "donate.tonInfo")
           : "";
   const title = walletIcon(cur) + " <b>" + escHtml(cur) + (w.label ? " · " + escHtml(w.label) : "") + "</b>";
