@@ -355,7 +355,7 @@ async function handleApi(req, res, url) {
     if (tab === "tg") where.push("u.tg_user_id IS NOT NULL");
     if (tab === "notg") where.push("u.tg_user_id IS NULL");
     if (tab === "sus") where.push("si.suspicious = 1");
-    if (tab === "banned") where.push("b.tg_user_id IS NOT NULL");
+    if (tab === "banned") where.push("(b.tg_user_id IS NOT NULL OR bd.duolingo_user_id IS NOT NULL)");
     if (q) {
       where.push(
         "(si.username LIKE ? OR si.duolingo_user_id LIKE ? OR u.tg_username LIKE ? OR COALESCE(si.note,'') LIKE ?)",
