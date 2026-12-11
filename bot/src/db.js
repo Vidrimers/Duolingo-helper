@@ -196,6 +196,10 @@ try {
 try {
   db.exec(`ALTER TABLE users ADD COLUMN streak_saver INTEGER DEFAULT 0`);
 } catch {}
+// миграция: автопрохождение Daily квеста (по образцу «Не терять стрик», дефолт выкл)
+try {
+  db.exec(`ALTER TABLE users ADD COLUMN auto_daily_quest INTEGER DEFAULT 0`);
+} catch {}
 // миграция: веб-админка — пометка «сомнительный» и заметка админа по установкам
 try {
   db.exec(`ALTER TABLE script_installs ADD COLUMN suspicious INTEGER DEFAULT 0`);

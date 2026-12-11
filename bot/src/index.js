@@ -249,14 +249,17 @@ function mainMenuKeyboard(isAdmin, L) {
 
 function settingsMenuKeyboard(L, tgId) {
   let saverOn = 0;
+  let autoDailyOn = 0;
   try {
-    const su = db.prepare("SELECT streak_saver FROM users WHERE tg_user_id = ?").get(tgId);
+    const su = db.prepare("SELECT streak_saver, auto_daily_quest FROM users WHERE tg_user_id = ?").get(tgId);
     saverOn = su ? Number(su.streak_saver) || 0 : 0;
+    autoDailyOn = su ? Number(su.auto_daily_quest) || 0 : 0;
   } catch {}
   const flag = (v) => (v ? "✅" : "🔕");
   return {
     inline_keyboard: [
       [{ text: t(L, "settings.streakSaver", { flag: flag(saverOn) }), callback_data: "settings_toggle_streaksaver" }],
+      [{ text: t(L, "settings.autoDailyQuest", { flag: flag(autoDailyOn) }), callback_data: "settings_toggle_autodaily" }],
       [{ text: t(L, "settings.notify"), callback_data: "settings_notify" }],
       [{ text: t(L, "settings.link"), callback_data: "settings_link" }],
       [{ text: t(L, "common.back"), callback_data: "menu_main" }],
@@ -2207,6 +2210,19 @@ bot.on("callback_query", async (ctx) => {
     return;
   }
 
+  // === АВТО DAILY КВЕСТ ===
+  if (data === "settings_toggle_autodaily") {
+    try {
+      const su = db.prepare("SELECT auto_daily_quest FROM users WHERE tg_user_id = ?").get(ctx.from.id);
+      const on = su ? Number(su.auto_daily_quest) || 0 : 0;
+      db.prepare("UPDATE users SET auto_daily_quest = ? WHERE tg_user_id = ?").run(on ? 0 : 1, ctx.from.id);
+    } catch {}
+    await safeEdit(ctx, t(L, "settings.title"), {
+      reply_markup: settingsMenuKeyboard(L, ctx.from.id),
+    });
+    return;
+  }
+
   // === УВЕДОМЛЕНИЯ ===
   if (data === "settings_notify" || data.startsWith("notify_toggle_")) {
     if (data.startsWith("notify_toggle_")) {
@@ -3000,7 +3016,7 @@ const httpServer = createServer((req, res) => {
     req.on("data", (chunk) => { body += chunk; });
     req.on("end", async () => {
       try {
-        const { duolingoUserId, duolingoUsername, xpLog, totalXp, streak, excludeList, scriptVersion, lang, build, farmXp, farmDays, streakSaver, settings } = JSON.parse(body || "{}");
+        const { duolingoUserId, duolingoUsername, xpLog, totalXp, streak, excludeList, scriptVersion, lang, build, farmXp, farmDays, streakSaver, autoDailyQuest, settings } = JSON.parse(body || "{}");
         if (!duolingoUserId) {
           res.writeHead(400, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ error: "duolingoUserId required" }));
@@ -3135,6 +3151,12 @@ const httpServer = createServer((req, res) => {
             db.prepare("UPDATE users SET streak_saver = ? WHERE duolingo_user_id = ?").run(streakSaver ? 1 : 0, String(duolingoUserId));
           }
         } catch {}
+        // тумблер «Авто Daily квест» из скрипта
+        try {
+          if (typeof autoDailyQuest === "boolean") {
+            db.prepare("UPDATE users SET auto_daily_quest = ? WHERE duolingo_user_id = ?").run(autoDailyQuest ? 1 : 0, String(duolingoUserId));
+          }
+        } catch {}
 
         // сохраняем записи xpLog в user_stats.
         // total_xp пишем только для последней даты (реальный итог Duolingo);
@@ -3187,6 +3209,11 @@ const httpServer = createServer((req, res) => {
           const ssRow = db.prepare("SELECT streak_saver FROM users WHERE duolingo_user_id = ?").get(String(duolingoUserId));
           streakSaverVal = ssRow ? Number(ssRow.streak_saver) || 0 : 0;
         } catch {}
+        let autoDailyVal = 0;
+        try {
+          const adRow = db.prepare("SELECT auto_daily_quest FROM users WHERE duolingo_user_id = ?").get(String(duolingoUserId));
+          autoDailyVal = adRow ? Number(adRow.auto_daily_quest) || 0 : 0;
+        } catch {}
         // точные дни (разницы итогов конца дня) — скрипт показывает те же цифры
         let daysOut = [];
         try {
@@ -3196,7 +3223,7 @@ const httpServer = createServer((req, res) => {
           }
         } catch {}
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok: true, synced: Array.isArray(xpLog) ? xpLog.length : 0, pendingActions, pendingChanges, streakSaver: !!streakSaverVal, days: daysOut }));
+        res.end(JSON.stringify({ ok: true, synced: Array.isArray(xpLog) ? xpLog.length : 0, pendingActions, pendingChanges, streakSaver: !!streakSaverVal, autoDailyQuest: !!autoDailyVal, days: daysOut }));
       } catch (e) {
         res.writeHead(500, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: e.message }));
@@ -3492,6 +3519,134 @@ function markStreakSaver(tgId, date) {
   try {
     db.prepare("INSERT OR REPLACE INTO bot_kv (key, value) VALUES (?, ?)").run("streak_saver_last:" + tgId, date);
   } catch {}
+}
+
+// 1.5b) «Авто Daily квест» — в 19:00 вместе с «Не терять стрик»: инъекция
+// метрик незакрытых daily-целей через goals-api (тот же механизм, что кнопка
+// Daily в скрипте). Уведомление — только если квест реально закрыли.
+const GOALS_API = "https://goals-api.duolingo.com";
+
+function goalHeaders(jwt, myId) {
+  return {
+    "Content-Type": "application/json",
+    accept: "application/json; charset=UTF-8",
+    "x-requested-with": "XMLHttpRequest",
+    Authorization: "Bearer " + (jwt || ""),
+    cookie: "jwt_token=" + (jwt || ""),
+    origin: "https://www.duolingo.com",
+    "x-amzn-trace-id": "User=" + myId,
+  };
+}
+
+async function autoDailyQuestLastDate(tgId) {
+  try {
+    const r = db.prepare("SELECT value FROM bot_kv WHERE key = ?").get("auto_daily_quest_last:" + tgId);
+    return r ? r.value : null;
+  } catch {
+    return null;
+  }
+}
+
+function markAutoDailyQuest(tgId, date) {
+  try {
+    db.prepare("INSERT OR REPLACE INTO bot_kv (key, value) VALUES (?, ?)").run("auto_daily_quest_last:" + tgId, date);
+  } catch {}
+}
+
+/** Инъекция незакрытых daily-квестов; возвращает число закрытых целей. */
+async function injectDailyQuest(jwt, myId, tz) {
+  const h = goalHeaders(jwt, myId);
+  const [schemaR, progR] = await Promise.all([
+    fetch(`${GOALS_API}/schema?ui_language=en&_=${Date.now()}`, { headers: h }),
+    fetch(`${GOALS_API}/users/${myId}/progress?timezone=${encodeURIComponent(tz)}&ui_language=en`, { headers: h }),
+  ]);
+  if (schemaR.status !== 200 || progR.status !== 200) return -1;
+  const schema = await schemaR.json();
+  const progressRes = await progR.json();
+  const earned = new Set((progressRes.badges && progressRes.badges.earned) || []);
+  const progressMap = (progressRes.goals && progressRes.goals.progress) || progressRes.progress || {};
+  const goals = (Array.isArray(schema.goals) ? schema.goals : []).filter((g) => {
+    const id = String(g.goalId || "").toLowerCase();
+    if (/^\d{4}_\d{2}_/.test(id) || id.includes("monthly")) return false;
+    if (id.includes("challenge") && !id.includes("weekly_challenge")) return false;
+    return (
+      id.includes("daily_quest") &&
+      !id.includes("weekly") &&
+      !id.includes("friends_quest") &&
+      !id.includes("family_quest")
+    );
+  });
+  const updates = [];
+  const seenMetric = new Set();
+  const seenGoal = new Set();
+  for (const g of goals) {
+    const gid = String(g.goalId || "");
+    if (!gid || seenGoal.has(gid)) continue;
+    seenGoal.add(gid);
+    const metric = g.metric || "QUESTS";
+    let cur = 0;
+    const p = progressMap[gid];
+    if (typeof p === "number") cur = p;
+    else if (p && typeof p === "object") cur = Number(p.progress || 0);
+    const tgt = Math.max(1, Number(g.threshold || 1));
+    const done = earned.has(g.badgeId) || earned.has(g.goalId) || cur >= tgt;
+    if (done) continue;
+    if (seenMetric.has(metric)) continue;
+    seenMetric.add(metric);
+    updates.push({ metric, quantity: 2000 });
+  }
+  if (!updates.length) return 0;
+  updates.push({ metric: "QUESTS", quantity: 1 });
+  const ts = new Date().toISOString();
+  const body = { metric_updates: updates, timezone: tz, timestamp: ts };
+  for (let i = 0; i < 2; i++) {
+    await fetch(`${GOALS_API}/users/${myId}/progress/batch`, {
+      method: "POST",
+      headers: h,
+      body: JSON.stringify(body),
+    }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 800));
+  }
+  return updates.length - 1;
+}
+
+async function checkAutoDailyQuest() {
+  const rows = db.prepare(`
+    SELECT u.tg_user_id, u.duolingo_user_id, u.jwt_encrypted, u.timezone, u.lang
+    FROM users u
+    WHERE u.tg_user_id IS NOT NULL
+      AND u.auto_daily_quest = 1
+      AND u.tg_user_id NOT IN (SELECT tg_user_id FROM banned_users)
+  `).all();
+  const now = new Date();
+  for (const u of rows) {
+    try {
+      const jwt = decryptJWT(u.jwt_encrypted);
+      if (!jwt) continue;
+      let tz = u.timezone;
+      if (tz && Number(tzParts(tz, now).hour) < 19) continue;
+      if (!tz) {
+        const res = await fetch(
+          `https://www.duolingo.com/2017-06-30/users/${u.duolingo_user_id}?fields=timezone`,
+          { headers: { accept: "application/json", cookie: `jwt_token=${jwt}` } },
+        );
+        const d = await res.json();
+        tz = d.timezone || "Europe/Moscow";
+        db.prepare("UPDATE users SET timezone = ? WHERE tg_user_id = ?").run(tz, u.tg_user_id);
+      }
+      if (Number(tzParts(tz, now).hour) < 19) continue;
+      const todayUser = dateStrInTz(tz, now);
+      if ((await autoDailyQuestLastDate(u.tg_user_id)) === todayUser) continue;
+      markAutoDailyQuest(u.tg_user_id, todayUser);
+      const closed = await injectDailyQuest(jwt, u.duolingo_user_id, tz);
+      // уведомляем только если реально закрыли (а не «и так готово»)
+      if (closed > 0) {
+        await bot.api
+          .sendMessage(u.tg_user_id, t(userLang(u), "n.dailyQuestAuto", { n: closed }), { parse_mode: "HTML" })
+          .catch(() => {});
+      }
+    } catch {}
+  }
 }
 
 // 1.6) «Итог дня» — снимок totalXp в конце дня по таймзоне аккаунта:
@@ -3830,6 +3985,8 @@ checkPracticeReminders();
 setInterval(checkPracticeReminders, 15 * 60 * 1000);
 checkStreakSaver();
 setInterval(checkStreakSaver, 15 * 60 * 1000);
+checkAutoDailyQuest();
+setInterval(checkAutoDailyQuest, 15 * 60 * 1000);
 snapshotEndOfDay();
 setInterval(snapshotEndOfDay, 15 * 60 * 1000);
 checkLeagueOvertakes();

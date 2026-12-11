@@ -31,6 +31,7 @@ const dicts = {
     "settings.notify": "🔔 Уведомления",
     "settings.link": "🔗 Линковка",
 "settings.streakSaver": "🔥 Не терять стрик: {flag}",
+"settings.autoDailyQuest": "🎯 Авто Daily квест: {flag}",
     "settings.notLinked": "❌ Аккаунт не привязан\n\nВыберите действие:",
     // уведомления (тумблеры)
     "notify.title": "🔔 <b>Уведомления</b>\n\nВыберите, что уведомлять:",
@@ -188,6 +189,7 @@ const dicts = {
     // уведомления
     "n.practice": "🔥 <b>Пора позаниматься!</b>\n\nСегодня вы ещё не занимались. Позанимайся либо получи XP, чтобы не потерять серию.",
     "n.streakSaved": "🔥 <b>Стрик спасён, можешь отдыхать</b>",
+    "n.dailyQuestAuto": "🎯 <b>Daily квест закрыт автоматически</b> (целей: {n})",
     "n.streakSaveFail": "⚠️ <b>Не получилось сохранить стрик</b>",
     "n.overtakeOne": "🏆 <b>Тебя обогнал {name}</b>\nНа {n} очков.",
     "n.overtakeMany": "🏆 <b>Тебя обогнали</b>\n\n",
@@ -236,6 +238,7 @@ const dicts = {
     "settings.notify": "🔔 Notifications",
     "settings.link": "🔗 Linking",
 "settings.streakSaver": "🔥 Keep streak: {flag}",
+"settings.autoDailyQuest": "🎯 Auto Daily quest: {flag}",
     "settings.notLinked": "❌ Account not linked\n\nChoose an action:",
     // notify toggles
     "notify.title": "🔔 <b>Notifications</b>\n\nChoose what to notify about:",
@@ -393,6 +396,7 @@ const dicts = {
     // notifications
     "n.practice": "🔥 <b>Time to practice!</b>\n\nYou haven't practiced today. Do a lesson or get XP so you don't lose your streak.",
     "n.streakSaved": "🔥 <b>Streak saved — you can relax</b>",
+    "n.dailyQuestAuto": "🎯 <b>Daily quest completed automatically</b> (goals: {n})",
     "n.streakSaveFail": "⚠️ <b>Couldn't save the streak</b>",
     "n.overtakeOne": "🏆 <b>{name} overtook you</b>\nBy {n} points.",
     "n.overtakeMany": "🏆 <b>You have been overtaken</b>\n\n",

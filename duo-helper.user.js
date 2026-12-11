@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.16
+// @version      2026.12.17
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -291,6 +291,10 @@ const BUILD_KIND = "github";
     "tool.streakSaverDesc": "Автоматически поддерживает серию: если за день не было XP, бот начислит минимум к концу дня.",
     "tool.streakSaverOn": "«Не терять стрик» включён",
     "tool.streakSaverOff": "«Не терять стрик» выключен",
+    "tool.autoDailyQuest": "Авто Daily квест",
+    "tool.autoDailyQuestDesc": "Раз в день в 19:00 бот сам закрывает daily-квест (как «Не терять стрик»).",
+    "tool.autoDailyQuestOn": "«Авто Daily квест» включён",
+    "tool.autoDailyQuestOff": "«Авто Daily квест» выключен",
       "tool.quests": "Квесты",
       "tool.questsDesc": "Инъекция прогресса в daily / monthly квесты.",
       "tool.questClaimAll": "Забрать все",
@@ -943,6 +947,10 @@ const BUILD_KIND = "github";
     "tool.streakSaverDesc": "Automatically maintains the streak: if there was no XP during the day, the bot adds a minimum by the end of the day.",
     "tool.streakSaverOn": "Keep streak — enabled",
     "tool.streakSaverOff": "Keep streak — disabled",
+    "tool.autoDailyQuest": "Auto Daily quest",
+    "tool.autoDailyQuestDesc": "Once a day at 19:00 the bot completes the daily quest on its own (like Keep streak).",
+    "tool.autoDailyQuestOn": "Auto Daily quest — enabled",
+    "tool.autoDailyQuestOff": "Auto Daily quest — disabled",
       "tool.quests": "Quests",
       "tool.questsDesc": "Progress injection into daily / monthly quests.",
       "tool.questClaimAll": "Claim all",
@@ -1464,6 +1472,7 @@ const BUILD_KIND = "github";
       fakeXpBoost: false,
       xpBoostMins: 15,
       streakSaver: false,
+      autoDailyQuest: false,
       notifyHideSec: 5,
     lbGapRefresh: 2,
     };
@@ -5170,6 +5179,13 @@ const BUILD_KIND = "github";
                             <button class="dh-btn" id="dh-quest-load">Monthly</button>
                             <button class="dh-btn" id="dh-quest-claim-all">${t("tool.questClaimAll")}</button>
                         </div>
+                        <div class="dh-setting-row" style="border-bottom:none;padding:4px 0">
+                            <div class="dh-setting-label">
+                                ${t("tool.autoDailyQuest")}
+                                <small>${t("tool.autoDailyQuestDesc")}</small>
+                            </div>
+                            <div class="dh-switch" id="dh-set-autodaily"></div>
+                        </div>
                         <div class="dh-muted dh-op-status" id="dh-quest-status"></div>
                         <div id="dh-quest-list" style="margin-top:8px;display:flex;flex-direction:column;gap:6px"></div>
                     </div></div>
@@ -5486,6 +5502,7 @@ const BUILD_KIND = "github";
       questLoad: modal.querySelector("#dh-quest-load"),
       questClaimAll: modal.querySelector("#dh-quest-claim-all"),
       questStatus: modal.querySelector("#dh-quest-status"),
+      setAutoDaily: modal.querySelector("#dh-set-autodaily"),
       questList: modal.querySelector("#dh-quest-list"),
       gemsOnce: modal.querySelector("#dh-gems-once"),
       gemsFarm: modal.querySelector("#dh-gems-farm"),
@@ -7610,6 +7627,7 @@ const BUILD_KIND = "github";
   // накруткой: пользователь в них почти не участвует.
   // «Не терять стрик»: в бота значение шлём только после локальной смены тумблера
   let pendingStreakSaverPush = false;
+  let pendingAutoDailyPush = false;
   let streakSaverLocalTs = 0;
   let streakSaverLocked = false;
   let lessonXpBaseline = null;
@@ -8384,6 +8402,7 @@ const BUILD_KIND = "github";
     if (els.setInactive) els.setInactive.value = DATA.settings.inactiveDays;
     if (els.setFreeSuper) els.setFreeSuper.classList.toggle("on", !!DATA.settings.freeSuper);
     if (els.setStreakSaver) els.setStreakSaver.classList.toggle("on", !!DATA.settings.streakSaver);
+    if (els.setAutoDaily) els.setAutoDaily.classList.toggle("on", !!DATA.settings.autoDailyQuest);
     if (els.setShowAds) els.setShowAds.classList.toggle("on", DATA.settings.showAds !== false);
   }
 
@@ -8816,6 +8835,7 @@ const BUILD_KIND = "github";
             farmDays: sentDays,
             lang: uiLang(),
             streakSaver: pendingStreakSaverPush ? !!DATA.settings.streakSaver : undefined,
+            autoDailyQuest: pendingAutoDailyPush ? !!DATA.settings.autoDailyQuest : undefined,
             // снимок настроек — для аналитики в админке (темы, тумблеры, привычки)
             settings: {
               theme: DATA.settings.theme || "win95",
@@ -8829,6 +8849,7 @@ const BUILD_KIND = "github";
               autoSolver: !!DATA.settings.autoSolver,
               fakeXpBoost: !!DATA.settings.fakeXpBoost,
               streakSaver: !!DATA.settings.streakSaver,
+              autoDailyQuest: !!DATA.settings.autoDailyQuest,
               autoCheck: !!DATA.settings.autoCheck,
               showBadge: !!DATA.settings.showBadge,
             },
@@ -8847,6 +8868,7 @@ const BUILD_KIND = "github";
               if (d && Array.isArray(d.pendingActions)) mergeBotActions(d.pendingActions);
               if (d && Array.isArray(d.pendingChanges)) mergeBotChanges(d.pendingChanges);
               if (d && d.ok) pendingStreakSaverPush = false;
+              if (d && d.ok) pendingAutoDailyPush = false;
               if (
                 d &&
                 typeof d.streakSaver === "boolean" &&
@@ -8856,6 +8878,16 @@ const BUILD_KIND = "github";
                 DATA.settings.streakSaver = d.streakSaver;
                 saveData();
                 if (els.setStreakSaver) els.setStreakSaver.classList.toggle("on", d.streakSaver);
+              }
+              if (
+                d &&
+                typeof d.autoDailyQuest === "boolean" &&
+                !pendingAutoDailyPush &&
+                !!DATA.settings.autoDailyQuest !== d.autoDailyQuest
+              ) {
+                DATA.settings.autoDailyQuest = d.autoDailyQuest;
+                saveData();
+                if (els.setAutoDaily) els.setAutoDaily.classList.toggle("on", d.autoDailyQuest);
               }
               // точные дни от бота (снимки «итога дня») — показываем те же цифры, что и в тг
               if (Array.isArray(d.days) && d.days.length) {
@@ -11583,19 +11615,38 @@ function savePage() {
               <button class="dh-btn" data-donate="ask">${t("donate.createRequest")}</button>
             </div>
             <div data-donate="pay" style="margin-top:8px"></div>`;
+          const pay = box.querySelector('[data-donate="pay"]');
+          let curCode = "";
+          function renderPay() {
+            const cur = box.querySelector('[data-donate="cur"]').value;
+            const price = prices.find((p) => p.currency === cur) || {};
+            const wallet = adRemovalWallets.find((w) => w.currency === cur);
+            if (!curCode) curCode = "AD-" + Math.random().toString(36).slice(2, 6).toUpperCase();
+            pay.innerHTML = `
+              <div style="font-size:11px;padding:8px;border:1px dashed rgba(128,128,128,0.35);border-radius:8px;display:flex;gap:10px;align-items:flex-start">
+                ${wallet && wallet.qr ? `<img src="${wallet.qr}" alt="" style="width:88px;height:88px;flex-shrink:0;border-radius:4px">` : ""}
+                <div style="flex:1;min-width:0">
+                  <div><b>${t("donate.price")}:</b> ${price.amount != null ? fmtAmt(price.amount) : "—"} ${escHtml(cur)}</div>
+                  ${wallet ? `<div style="word-break:break-all;margin-top:4px"><b>${t("donate.payTo")}:</b> <span data-copy-pay style="cursor:pointer" title="${t("donate.copy")}">${wallet.address}</span></div>` : ""}
+                  <div style="margin-top:4px"><b>${t("donate.payCode")}:</b> <span data-copy-code style="cursor:pointer;font-weight:600">${curCode}</span></div>
+                  <div class="dh-muted" style="margin-top:4px;font-size:10px">${t("donate.payNote")}</div>
+                </div>
+              </div>`;
+          }
+          renderPay();
+          box.querySelector('[data-donate="cur"]').addEventListener("change", () => {
+            curCode = "";
+            renderPay();
+          });
+          pay.addEventListener("click", (e) => {
+            const el = e.target.closest("[data-copy-pay],[data-copy-code]");
+            if (!el) return;
+            copyAndFlash(el);
+          });
           box.querySelector('[data-donate="ask"]').addEventListener("click", () => {
             const cur = box.querySelector('[data-donate="cur"]').value;
             const price = prices.find((p) => p.currency === cur) || {};
-            const code = "AD-" + Math.random().toString(36).slice(2, 6).toUpperCase();
-            const pay = box.querySelector('[data-donate="pay"]');
-            const wallet = adRemovalWallets.find((w) => w.currency === cur);
-            pay.innerHTML = `
-              <div style="font-size:11px;padding:8px;border:1px dashed rgba(128,128,128,0.35);border-radius:8px">
-                <div><b>${t("donate.price")}:</b> ${price.amount != null ? fmtAmt(price.amount) : "—"} ${escHtml(cur)}</div>
-                ${wallet ? `<div style="word-break:break-all;margin-top:4px"><b>${t("donate.payTo")}:</b> <span data-copy-pay style="cursor:pointer" title="${t("donate.copy")}">${wallet.address}</span></div>` : ""}
-                <div style="margin-top:4px"><b>${t("donate.payCode")}:</b> <span data-copy-code style="cursor:pointer" font-weight:600">${code}</span></div>
-                <div class="dh-muted" style="margin-top:4px;font-size:10px">${t("donate.payNote")}</div>
-              </div>`;
+            if (!curCode) curCode = "AD-" + Math.random().toString(36).slice(2, 6).toUpperCase();
             GM_xmlhttpRequest({
               method: "POST",
               url: BOT_API + "/api/ads/removal-request",
@@ -11604,16 +11655,11 @@ function savePage() {
                 duolingoUserId: myIdSafe(),
                 currency: cur,
                 amount: price.amount,
-                note: code,
+                note: curCode,
               }),
               timeout: 8000,
             });
             msg(t("donate.requestSent"));
-            pay.addEventListener("click", (e) => {
-              const el = e.target.closest("[data-copy-pay],[data-copy-code]");
-              if (!el) return;
-              copyAndFlash(el);
-            });
           });
           },
         });
@@ -12536,7 +12582,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.16";
+    "2026.12.17";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";
@@ -13673,6 +13719,21 @@ function savePage() {
 
     if (els.questDaily) {
       els.questDaily.addEventListener("click", () => runDailyQuests());
+    }
+    if (els.setAutoDaily) {
+      els.setAutoDaily.addEventListener("click", () => {
+        if (streakSaverLocked) { showToast(t("set.needTg"), true); return; }
+        DATA.settings.autoDailyQuest = !DATA.settings.autoDailyQuest;
+        pendingAutoDailyPush = true;
+        saveData();
+        els.setAutoDaily.classList.toggle("on", !!DATA.settings.autoDailyQuest);
+        showToast(
+          DATA.settings.autoDailyQuest
+            ? t("tool.autoDailyQuestOn")
+            : t("tool.autoDailyQuestOff"),
+        );
+        try { collectStats(); } catch {}
+      });
     }
     if (els.questLoad) {
       els.questLoad.addEventListener("click", () => loadMonthlyQuests());
