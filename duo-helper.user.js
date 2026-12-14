@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.17
+// @version      2026.12.18
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -7667,8 +7667,13 @@ const BUILD_KIND = "github";
 
   // ========== League ==========
   // ⚠️ Автофарм до места — чит.
-  const LB_BASE =
-    "https://duolingo-leaderboards-prod.duolingo.com/leaderboards/7d9f5dd1-8423-491a-91f2-2532052038ce";
+  // Duolingo может держать игрока в одной из двух лиг (обычная недельная
+  // 7d9f5dd1… / турнирная Quarterfinals 4b668ba6…) — опрашиваем обе.
+  const LB_IDS = [
+    "7d9f5dd1-8423-491a-91f2-2532052038ce",
+    "4b668ba6-288d-4b78-81a3-7b213175ae2c",
+  ];
+  const LB_HOST = "https://duolingo-leaderboards-prod.duolingo.com/leaderboards";
   const LEAGUE_TIERS = [
     "Bronze","Silver","Gold","Sapphire","Ruby",
     "Emerald","Amethyst","Pearl","Obsidian","Diamond",
@@ -7712,23 +7717,25 @@ const BUILD_KIND = "github";
   async function fetchLeaderboard() {
     const myId = getMyId();
     if (!myId) throw new Error(t("f.notLoggedIn"));
-    const res = await lbFetch(
-      "GET",
-      `${LB_BASE}/users/${myId}?client_unlocked=true&get_reactions=true&_=${Date.now()}`,
-    );
-    if (res.status !== 200 || !res.body) return null;
-    const raw = Array.isArray(res.body) ? res.body[0] : res.body;
-    if (!raw || !raw.active || !raw.active.cohort || !raw.active.cohort.rankings) {
-      return null;
+    // опрашиваем все известные лиги, берём ту, где есть живой рейтинг
+    for (const lbId of LB_IDS) {
+      const res = await lbFetch(
+        "GET",
+        `${LB_HOST}/${lbId}/users/${myId}?client_unlocked=true&get_reactions=true&_=${Date.now()}`,
+      );
+      if (res.status !== 200 || !res.body) continue;
+      const raw = Array.isArray(res.body) ? res.body[0] : res.body;
+      if (!raw || !raw.active || !raw.active.cohort || !raw.active.cohort.rankings) continue;
+      const merged = Object.assign({}, raw.active);
+      if (raw.user_id != null) merged.user_id = raw.user_id;
+      if (raw.score != null) merged.score = raw.score;
+      if (raw.tier != null) merged.tier = raw.tier;
+      if (raw.is_demoted != null) merged.is_demoted = raw.is_demoted;
+      if (raw.is_promoted != null) merged.is_promoted = raw.is_promoted;
+      if (merged.cohort && merged.cohort.cohort_id) lbCohortId = merged.cohort.cohort_id;
+      return merged;
     }
-    const merged = Object.assign({}, raw.active);
-    if (raw.user_id != null) merged.user_id = raw.user_id;
-    if (raw.score != null) merged.score = raw.score;
-    if (raw.tier != null) merged.tier = raw.tier;
-    if (raw.is_demoted != null) merged.is_demoted = raw.is_demoted;
-    if (raw.is_promoted != null) merged.is_promoted = raw.is_promoted;
-    if (merged.cohort && merged.cohort.cohort_id) lbCohortId = merged.cohort.cohort_id;
-    return merged;
+    return null;
   }
 
   function renderLeaderboard(data) {
@@ -7740,10 +7747,13 @@ const BUILD_KIND = "github";
       return;
     }
     const myId = String(getMyId() || "");
+    // турнирные лиги (Quarterfinals…) имеют своё имя в cohort.league_id
+    const cohortLeague = data && data.cohort && data.cohort.league_id;
     const tierName =
-      data && typeof data.tier === "number" && LEAGUE_TIERS[data.tier]
+      cohortLeague ||
+      (data && typeof data.tier === "number" && LEAGUE_TIERS[data.tier]
         ? LEAGUE_TIERS[data.tier]
-        : "League";
+        : "League");
     const myRankIdx = rankings.findIndex((u) => String(u.user_id) === myId);
     const myScore = myRankIdx >= 0 ? rankings[myRankIdx].score : 0;
 
@@ -9464,6 +9474,45 @@ function savePage() {
     });
   }
 
+  /**
+   * Обновляет устаревшее имя/ник записи (исключения, блок-лист) из свежих
+   * кешей — друзья и метки видят актуальные ники после смены имени.
+   * Возвращает true, если запись изменилась.
+   */
+  function refreshUserRef(entry) {
+    if (!entry || !entry.userId) return false;
+    const id = String(entry.userId);
+    let username = "";
+    let name = "";
+    try {
+      const rows = (friendsCache && friendsCache.rows) || [];
+      const r = rows.find((x) => String(x.userId) === id);
+      if (r) {
+        username = r.username || "";
+        name = r.displayName || r.name || "";
+      }
+    } catch {}
+    if (!username) {
+      try {
+        const t = (DATA.userTags || {})[id];
+        if (t && !t.deleted) {
+          username = t.username || "";
+          name = name || t.name || "";
+        }
+      } catch {}
+    }
+    let changed = false;
+    if (username && String(entry.username || "") !== username) {
+      entry.username = username;
+      changed = true;
+    }
+    if (name && String(entry.name || "") !== name) {
+      entry.name = name;
+      changed = true;
+    }
+    return changed;
+  }
+
   async function unfollowUser(targetId) {
     const myId = getMyId();
     if (!myId || !targetId) return false;
@@ -9815,6 +9864,12 @@ function savePage() {
   function renderExclusions() {
     if (!els.excludeList) return;
     const list = DATA.excludeList || [];
+    // имена могли смениться — обновляем из свежих кешей
+    let dirty = false;
+    for (const u of list) {
+      if (refreshUserRef(u)) dirty = true;
+    }
+    if (dirty) saveData();
     els.excludeList.innerHTML = "";
     updateListBadges();
     if (!list.length) {
@@ -9853,6 +9908,11 @@ function savePage() {
   function renderBlockList() {
     if (!els.blocksList) return;
     const list = DATA.blockList || [];
+    let dirty = false;
+    for (const u of list) {
+      if (refreshUserRef(u)) dirty = true;
+    }
+    if (dirty) saveData();
     els.blocksList.innerHTML = "";
     updateListBadges();
     if (!list.length) {
@@ -12582,7 +12642,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.17";
+    "2026.12.18";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";
