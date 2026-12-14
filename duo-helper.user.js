@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Duolingo Helper
 // @namespace    https://github.com/Vidrimers/Duolingo-helper
-// @version      2026.12.18
+// @version      2026.12.19
 // @description  Follow-back check for Duolingo profiles. Panel, badges, cache. / Проверка взаимной подписки на профилях Duolingo.
 // @author       Vidrimers
 // @license      CC BY-NC-ND 4.0
@@ -1879,6 +1879,27 @@ const BUILD_KIND = "github";
       checkedAt: Date.now(),
     };
     saveData();
+  }
+
+  /**
+   * Выкидывает устаревшую запись кеша подписки (по нику или их id) —
+   * вызывается, когда бот сообщил об изменении подписки.
+   */
+  function invalidateFollowCache(username, userId) {
+    DATA.followCache = DATA.followCache || {};
+    const uname = String(username || "").toLowerCase().replace(/^@/, "");
+    let changed = false;
+    for (const key of Object.keys(DATA.followCache)) {
+      const e = DATA.followCache[key];
+      if (!e) continue;
+      const byName = uname && key === uname;
+      const byId = userId && String(e.theirId) === String(userId);
+      if (byName || byId) {
+        delete DATA.followCache[key];
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   // ========== URL / SPA ==========
@@ -9630,6 +9651,10 @@ function savePage() {
     let changed = false;
     for (const p of list) {
       if (!p || !p.kind || !p.userId) continue;
+      // подписка изменилась — кеш плашки с этим человеком больше не актуален
+      if (p.kind === "followed_me" || p.kind === "unfollowed_me") {
+        invalidateFollowCache(p.username, p.userId);
+      }
       const ok = addChangeEntry({
         ts: p.ts || Date.now(),
         kind: p.kind,
@@ -12467,13 +12492,8 @@ function savePage() {
         return;
       }
 
-      const cached = getCached(username);
-      if (cached && cached.theirId) {
-        applyResult(username, cached, { manual });
-        checking = false;
-        return;
-      }
-
+      // кеш НЕ используем: человек мог подписаться минуту назад,
+      // а TTL кеша — до 30 минут. Плашка должна быть свежей.
       const me = await getMe();
       if (!me || !me.id) {
         throw new Error(t("check.noMe"));
@@ -12642,7 +12662,7 @@ function savePage() {
   // версия из Tampermonkey — не расходится с @version в шапке
   const CURRENT_VERSION =
     (typeof GM_info !== "undefined" && GM_info.script && GM_info.script.version) ||
-    "2026.12.18";
+    "2026.12.19";
   // запасная ссылка установки, если API не дал download_url
   let installUrl =
     "https://raw.githubusercontent.com/Vidrimers/Duolingo-helper/refs/heads/master/duo-helper.user.js";
