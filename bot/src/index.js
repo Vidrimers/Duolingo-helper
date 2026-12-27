@@ -398,6 +398,46 @@ function showMainMenu(ctx) {
   });
 }
 
+// Duolingo может держать игрока в одной из двух лиг (обычная недельная
+// 7d9f5dd1… / турнирная Quarterfinals 4b668ba6…) — опрашиваем обе.
+const LB_IDS = [
+  "7d9f5dd1-8423-491a-91f2-2532052038ce",
+  "4b668ba6-288d-4b78-81a3-7b213175ae2c",
+];
+const LB_HOST = "https://duolingo-leaderboards-prod.duolingo.com/leaderboards";
+
+/**
+ * Запрашивает лидерборды Duolingo по всем известным UUID и возвращает
+ * первый ответ, где есть живой рейтинг (active.cohort.rankings).
+ * Возвращает { status, data } или { status: 0, data: null }.
+ */
+async function fetchLeagueData(jwt, userId) {
+  const headers = { accept: "application/json", cookie: `jwt_token=${jwt}`, authorization: `Bearer ${jwt}` };
+  for (const lbId of LB_IDS) {
+    try {
+      const res = await fetch(
+        `${LB_HOST}/${lbId}/users/${userId}?client_unlocked=true&get_reactions=true&_=${Date.now()}`,
+        { headers }
+      );
+      if (res.status !== 200) continue;
+      const d = await res.json();
+      if (d && d.active && d.active.cohort && d.active.cohort.rankings) {
+        return { status: res.status, data: d };
+      }
+    } catch {}
+  }
+  // ни одна лига не вернула рейтинг — возвращаем последний ответ для логов
+  try {
+    const res = await fetch(
+      `${LB_HOST}/${LB_IDS[0]}/users/${userId}?client_unlocked=true&get_reactions=true&_=${Date.now()}`,
+      { headers }
+    );
+    return { status: res.status, data: await res.json() };
+  } catch {
+    return { status: 0, data: null };
+  }
+}
+
 // сборка текста статистики (используется в экране статистики и после накрутки XP)
 async function buildStatsText(user) {
   const L = userLang(user);
@@ -414,11 +454,7 @@ async function buildStatsText(user) {
   // XP в лиге (текущий скор в таблице лиги)
   let leagueXp = null;
   try {
-    const lr = await fetch(
-      "https://duolingo-leaderboards-prod.duolingo.com/leaderboards/7d9f5dd1-8423-491a-91f2-2532052038ce/users/" + user.duolingo_user_id + "?client_unlocked=true&get_reactions=true&_=" + Date.now(),
-      { headers: { accept: "application/json", cookie: `jwt_token=${jwt}`, authorization: `Bearer ${jwt}` } }
-    );
-    const ld = await lr.json();
+    const { data: ld } = await fetchLeagueData(jwt, user.duolingo_user_id);
     const rankings = (ld && ld.active && ld.active.cohort && ld.active.cohort.rankings) || [];
     const myId = String(user.duolingo_user_id);
     const myIdx = rankings.findIndex((r) => String(r.user_id) === myId);
@@ -1301,12 +1337,8 @@ bot.on("callback_query", async (ctx) => {
     });
     try {
       const jwt = decryptJWT(user.jwt_encrypted);
-      const res = await fetch(
-        "https://duolingo-leaderboards-prod.duolingo.com/leaderboards/7d9f5dd1-8423-491a-91f2-2532052038ce/users/" + user.duolingo_user_id + "?client_unlocked=true&get_reactions=true&_=" + Date.now(),
-        { headers: { accept: "application/json", cookie: `jwt_token=${jwt}`, authorization: `Bearer ${jwt}` } }
-      );
-      const d = await res.json();
-      console.log("[league] API status=" + res.status + " keys=" + Object.keys(d || {}).join(",") + " rankings=" + ((d && d.active && d.active.cohort && d.active.cohort.rankings) ? d.active.cohort.rankings.length : 0));
+      const { status: resStatus, data: d } = await fetchLeagueData(jwt, user.duolingo_user_id);
+      console.log("[league] API status=" + resStatus + " keys=" + Object.keys(d || {}).join(",") + " rankings=" + ((d && d.active && d.active.cohort && d.active.cohort.rankings) ? d.active.cohort.rankings.length : 0));
       const rankings = (d && d.active && d.active.cohort && d.active.cohort.rankings) || [];
       const myId = String(user.duolingo_user_id);
       const myIdx = rankings.findIndex((r) => String(r.user_id) === myId);
@@ -1357,11 +1389,7 @@ bot.on("callback_query", async (ctx) => {
     if (!user || !user.jwt_encrypted) return;
     try {
       const jwt = decryptJWT(user.jwt_encrypted);
-      const res = await fetch(
-        "https://duolingo-leaderboards-prod.duolingo.com/leaderboards/7d9f5dd1-8423-491a-91f2-2532052038ce/users/" + user.duolingo_user_id + "?client_unlocked=true&get_reactions=true&_=" + Date.now(),
-        { headers: { accept: "application/json", cookie: `jwt_token=${jwt}`, authorization: `Bearer ${jwt}` } }
-      );
-      const d = await res.json();
+      const { data: d } = await fetchLeagueData(jwt, user.duolingo_user_id);
       const rankings = (d && d.active && d.active.cohort && d.active.cohort.rankings) || [];
       const myId = String(user.duolingo_user_id);
       const myIdx = rankings.findIndex((r) => String(r.user_id) === myId);
@@ -1403,12 +1431,10 @@ bot.on("callback_query", async (ctx) => {
       reply_markup: { inline_keyboard: [] },
     });
 
-    const LEADERBOARD = "https://duolingo-leaderboards-prod.duolingo.com/leaderboards/7d9f5dd1-8423-491a-91f2-2532052038ce";
     const headers = { accept: "application/json", cookie: `jwt_token=${jwt}`, authorization: `Bearer ${jwt}` };
 
     async function getRankings() {
-      const res = await fetch(`${LEADERBOARD}/users/${myId}?client_unlocked=true&get_reactions=true&_=${Date.now()}`, { headers });
-      const d = await res.json();
+      const { data: d } = await fetchLeagueData(jwt, myId);
       return (d && d.active && d.active.cohort && d.active.cohort.rankings) || [];
     }
 
@@ -3701,11 +3727,7 @@ async function checkLeagueOvertakes() {
       if (!prefs.league_overtake) continue;
       const jwt = decryptJWT(u.jwt_encrypted);
       if (!jwt) continue;
-      const res = await fetch(
-        "https://duolingo-leaderboards-prod.duolingo.com/leaderboards/7d9f5dd1-8423-491a-91f2-2532052038ce/users/" + u.duolingo_user_id + "?client_unlocked=true&get_reactions=true&_=" + Date.now(),
-        { headers: { accept: "application/json", cookie: `jwt_token=${jwt}`, authorization: `Bearer ${jwt}` } }
-      );
-      const d = await res.json();
+      const { data: d } = await fetchLeagueData(jwt, u.duolingo_user_id);
       const rankings = (d && d.active && d.active.cohort && d.active.cohort.rankings) || [];
       const myId = String(u.duolingo_user_id);
       const myIdx = rankings.findIndex((r) => String(r.user_id) === myId);
